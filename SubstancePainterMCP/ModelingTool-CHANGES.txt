@@ -1,0 +1,17 @@
+Substance Painter MCP / ModelingTool v5-bugfix
+
+Оригинальный коннектор разработал elliezu. Правка подготовлена для ModelingTool с помощью Codex.
+Исходный репозиторий — https://github.com/elliezu/SubstancePainterMCP
+Базовый коммит — e382927cc1a3ea7d4bd6e48d28403d339a4613df
+Лицензия MIT и уведомление автора приведены в LICENSE.
+
+В preflight_bake и start_bake проверка выбранных UV-тайлов применяется к Texture Set с режимом UV Tiles (UDIM). Для обычного атласа 0–1 список тайлов может быть пустым. Для UDIM пустой список по-прежнему вызывает отказ.
+Добавлена фоновая проверка inspect_paint_context для заданного Texture Set. Она читает назначенную Normal и режим смешивания через API Painter. При отсутствии активного стека операции чтения могут использовать единственный стек проекта. Для audit_project можно указать имя Texture Set. Коннектор не активирует окно для этих проверок.
+Устанавливай коннектор из распакованной папки этого архива по разделу 1 основной инструкции ModelingTool.
+
+The original connector was written by elliezu. This fix was prepared for ModelingTool with Codex.
+The upstream repository and base commit are listed above. See LICENSE for the original MIT license and copyright notice.
+
+In preflight_bake and start_bake, the enabled-tile check applies to Texture Sets using the UV Tiles (UDIM) workflow. Regular 0–1 atlases can bake with an empty tile list. UDIM still rejects an empty selection.
+Added inspect_paint_context to read the baked Normal and Normal Mixing for a named Texture Set through Painter APIs. If no stack is active, read operations can use a single unambiguous stack. audit_project accepts an explicit Texture Set. These checks leave window focus unchanged.
+Install the connector from this archive's extracted folder using section 1 of the main ModelingTool instructions.

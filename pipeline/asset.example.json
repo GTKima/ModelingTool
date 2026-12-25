@@ -1,0 +1,26 @@
+{
+  "asset": "Example_Asset",
+  "mesh": "mesh/SM_Example_Asset.fbx",
+  "project": "Example_Asset.spp",
+  "fresh_bake": true,
+  "texture_set": "M_Example_Asset",
+  "texture_resolution": 4096,
+  "verify_relief": ["01 | Approved ornament"],
+  "layers": [
+    {
+      "name": "Approved surface",
+      "channels": {
+        "BaseColor": {"image": "surface_inputs/Color.png"},
+        "Roughness": {"image": "surface_inputs/Roughness.png"},
+        "Metallic": {"image": "surface_inputs/Metallic.png"}
+      }
+    },
+    {
+      "name": "01 | Approved ornament",
+      "channels": {
+        "Height": {"image": "surface_inputs/Height_01.png", "opacity": 0.26}
+      },
+      "mask": "surface_inputs/Mask_01.png"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+ModelingTool · GodTierStudio
+Copyright (c) 2026 GodTierStudio for its original contributions.
+
+This distribution contains separately licensed works. The following scope
+applies unless an individual file carries a different license notice.
+
+1. Original software — GPL-3.0-or-later
+
+GodTierStudio licenses its Python scripts, test code, example configuration,
+and gallery code under the GNU General Public License as published by the
+Free Software Foundation, either version 3 of the License or, at your option,
+any later version. The software is provided without any warranty, including
+the implied warranties of merchantability and fitness for a particular
+purpose. See LICENSES/GPL-3.0-or-later.txt for the full terms.
+
+2. Instructions and documentation — CC BY-SA 4.0
+
+The original text in en/AGENTS.md, ru/AGENTS.md, the project READMEs,
+guides, change log and gallery captions is licensed under Creative Commons
+Attribution-ShareAlike 4.0 International. This also covers any rights held
+by GodTierStudio in the selection or arrangement of the example data.
+Credit the work as "ModelingTool by GodTierStudio". When sharing it, include
+the license link, retain applicable notices, indicate any changes and apply
+the ShareAlike terms to adaptations. Attribution may be given in any
+reasonable manner permitted by the license. Full legal terms are at
+https://creativecommons.org/licenses/by-sa/4.0/legalcode.en
+
+3. SubstancePainterMCP — MIT
+
+The connector directory and its ZIP distribution retain their own MIT
+license and copyright notice for elliezu. See SubstancePainterMCP/LICENSE
+in the source tree or inside SubstancePainterMCP.zip. The MIT notice and
+the connector modification record accompany the connector.
+
+4. Artwork and identity
+
+Reference images, renders and wireframe images in examples/ are shown for
+demonstration. The grants above do not cover those images. All rights in
+them are reserved by their respective rights holders. No trademark rights
+in GodTierStudio's name, logo or other branding are granted by this notice.
+This does not limit attribution, lawful references or statutory exceptions.
+
+Using the tool to make your own models does not, by itself, require a
+GodTierStudio credit in your game or trigger these licenses for your art.
+Rights in input materials and any embedded licensed content still apply.
+Commercial distribution of the licensed tool is permitted under the
+applicable licenses above. This summary does not amend those licenses.
