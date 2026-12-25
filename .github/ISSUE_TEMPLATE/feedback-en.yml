@@ -1,0 +1,94 @@
+name: "English · Test feedback"
+description: "Share a successful ModelingTool run, a partial result or a problem during setup."
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Русская версия](https://github.com/GTKima/ModelingTool/issues/new?template=feedback-ru.yml)
+
+        Please name the prop and the outcome in the title. A short report is welcome even if setup failed.
+
+        **This report is public.** Remove personal details, local paths and credentials. Share only images you have permission to publish. Keep full logs and project files private.
+
+  - type: dropdown
+    id: stage
+    attributes:
+      label: "How far did you get?"
+      options:
+        - "Completed the full workflow"
+        - "Setup or MCP connection"
+        - "Drawings, settings or detail approval"
+        - "Blender modeling"
+        - "UVs or mesh checks"
+        - "Painter baking"
+        - "Materials or texturing"
+        - "Export or final checks"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: result
+    attributes:
+      label: "What worked and what went wrong?"
+      description: "Describe the prop and the result. If something failed, include the last step, what you expected and a short error message if available."
+      placeholder: "The cabinet matched the reference, but the door ornament was missing from the exported normal map."
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: "Kit, OS, Blender and Substance 3D Painter versions"
+      placeholder: "v6-public, Windows 11, Blender 5.2.4 LTS, Painter 12.1.3"
+
+  - type: input
+    id: model
+    attributes:
+      label: "AI model"
+      description: "Use the model name shown in Codex or your agent client. Include the reasoning effort if known."
+
+  - type: input
+    id: intervention
+    attributes:
+      label: "Did you have to step in?"
+      description: "Skip routine approvals. Mention any extra instructions, manual fixes or unexpected mouse or keyboard control."
+      placeholder: "Only approvals, no manual fixes"
+
+  - type: input
+    id: duration
+    attributes:
+      label: "Time spent on this prop"
+      description: "An estimate is fine. Mention any long pauses."
+      placeholder: "45 min, including 10 min of revisions"
+
+  - type: input
+    id: usage
+    attributes:
+      label: "AI usage for this run"
+      description: "Enter the number of tokens used if available. Leave blank if unknown."
+      placeholder: "82,000 total"
+
+  - type: dropdown
+    id: rating
+    attributes:
+      label: "How would you rate the result?"
+      description: "1 means unusable, 10 means ready for your project. Skip this if you have no result to rate."
+      options:
+        - "1"
+        - "2"
+        - "3"
+        - "4"
+        - "5"
+        - "6"
+        - "7"
+        - "8"
+        - "9"
+        - "10"
+
+  - type: textarea
+    id: images
+    attributes:
+      label: "Reference and result"
+      description: "Paste or drag in a reference, render, wireframe or error screenshot. Label each image if you share several."

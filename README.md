@@ -24,6 +24,8 @@ Use one chat per asset. Review the assumptions, dimensions and numbered preview 
 
 **Delivery** · A packed Blender project, static FBX and three PNG maps (BaseColor, ORM, DirectX Normal). The editable Painter project stays in a separate working folder. UE5 import and in-engine validation are outside this workflow.
 
+**[Share your test results](https://github.com/GTKima/ModelingTool/issues/new?template=feedback-en.yml)** · Tell us how far you got, even if setup failed. Reports are public.
+
 ## What production looked like
 
 The 13 approved examples span **3,384–29,704 triangles**. The median recorded chat time was **61.8 minutes** including preparation and separate revisions. These are historical v4-opt and v5-bugfix projects. Some use project-specific smart materials. The v6-public kit adds closer visual checks. Its full production time has yet to be measured.
