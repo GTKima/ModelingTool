@@ -1,4 +1,4 @@
-# v7-validation
+# v7.1
 
 © 2026 GodTierStudio · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · [NOTICE](../NOTICE.md)
 
@@ -23,6 +23,19 @@ python painter_batch.py verify <карточка.json> <новая_папка_о
 После изменения топологии или UV0 выполни проверки разделов 4–7. Для `run` укажи `"fresh_bake": true`, новую версию FBX и свободный путь к `.spp`. Сценарий остановится до обращения к Painter, если проект уже существует. Для нового проекта он запустит запекание даже при назначенных Normal и AO. Без флага или при `false` можно продолжить прежний проект с неизменённым мешем. В отчёте `bake_performed` показывает, выполнялось ли запекание. `apply` и `verify` работают с готовым проектом без нового запекания.
 
 `run` создаёт или продолжает рабочий проект, запекает карты, добавляет слои и проверяет экспорт. `apply` добавляет согласованные слои в существующий рабочий `.spp`. `verify` сравнивает экспорт с указанными слоями Height вкл./выкл. и после открытия проекта. Для повторной проверки готовых слоёв используй `verify`. Сохраняй `report.json` и карты для рендера рядом с рабочим проектом. При ошибке сценарий возвращает этап и сообщение. Проверь их перед повторным запуском. Для проекта со сложным запеканием или несколькими Texture Set применяй соответствующие операции Painter по инструкции.
+
+<a id="revision-ru"></a>
+#### Проверки и смена ревизии
+
+- Пересоздай отчёт меша для v7.1. При согласованных повторах UV0 Blender оставляет один остров в каждой группе, сдвигает остальные на +1 по U в отдельном `*.bake.fbx` рядом с отчётом и проверяет содержимое FBX. Сохрани этот файл на месте. При запекании скрипт временно загружает его, возвращает игровой FBX и проверяет назначения шести карт. При сбое перезагрузки проверь активный проект и меш до следующего действия.
+- Укажи слои снизу вверх один раз. Скрипт сам переводит порядок для MCP. Сохраняй всю папку Painter до завершения `final`. Три экспорта из сохранённого SPP (`diagnostic`, `on`, `reopened`) должны совпасть побайтово. В игровую папку идут только карты из `reopened`. Сравнения в `isolated_*` показывают вклад маскированных слоёв и рельефа. Итоговый отчёт содержит `stages.delivery.layer_effects`. Изменения Normal только на один уровень из 255 требуют ручной проверки.
+- Для перехода к новой ревизии того же ассета в той же папке укажи новый путь SPP и `fresh_bake: true`. Получи новый `mesh.json`. Только если предыдущая рабочая копия открыта и её смена согласована, добавь к `run` оба аргумента ниже. Пути отсчитываются от текущего каталога. Чужой проект оставь открытым.
+
+```text
+--replace-workspace-copy Asset_v01.spp --previous-report paint01/report.json
+```
+
+Скрипт сверяет путь, ассет, Texture Set, прошлый PASS и SHA-256. Предыдущий проект сохраняется в `previous_project_backup.spp`. Если есть несохранённые изменения, сначала создаётся `unsaved_session.spp` и сверяется экспорт с прошлой версией. При расхождении переход блокируется. Сохрани обе версии и разберись в причине. Для проверки текущей ревизии по-прежнему нужен `--bake-report`.
 
 ### Экспорт при нехватке видеопамяти
 
@@ -60,6 +73,19 @@ python painter_batch.py verify <manifest.json> <new_report_folder> --mesh-report
 After changing topology or UV0, follow sections 4–7. For `run` set `"fresh_bake": true`, a new FBX revision and an unused `.spp` path. The runner stops before contacting Painter if that project exists. For a new project it starts baking even if Normal and AO are already assigned. With the flag omitted or `false`, resume an existing project only for an unchanged mesh. The `bake_performed` field reports whether the runner baked maps. `apply` and `verify` work on prepared projects without rebaking.
 
 `run` creates or resumes the working project, bakes maps, adds layers, and verifies the export. `apply` adds approved layers to an existing working `.spp`. `verify` compares exports with the selected Height layers on and off, then repeats the export after reopen. Use `verify` to recheck layers already present in the project. Keep `report.json` and the maps for rendering beside the project. If an operation fails, inspect the reported step and error before retrying. For complex bakes or multiple Texture Sets, use the relevant Painter operations in the instructions.
+
+<a id="revision-en"></a>
+#### Checks and revision changes
+
+- Regenerate the mesh report for v7.1. For approved UV0 stacks Blender keeps one representative per group, shifts duplicates by +1 U in a separate `*.bake.fbx` next to the report and checks its mesh payload. Keep it there. The runner temporarily loads the bake mesh, restores the game FBX and checks six map assignments. If reload fails, inspect the project and mesh before proceeding.
+- List layers bottom to top once. The runner handles MCP ordering. Keep the entire Painter output directory through `final`. Three exports from saved SPP loads (`diagnostic`, `on`, `reopened`) must match byte for byte. Deliver the `reopened` maps. The `isolated_*` passes measure masked and relief layers. Read `stages.delivery.layer_effects` for pixel counts. Normal differences of only one level out of 255 require review.
+- For a new revision of the same asset in the same folder, use a new SPP path and `fresh_bake: true`. Regenerate `mesh.json`. Only when the previous workspace copy is open and approved for replacement, append both options below to `run`. The paths are relative to the current directory. Leave unrelated projects open.
+
+```text
+--replace-workspace-copy Asset_v01.spp --previous-report paint01/report.json
+```
+
+The runner checks path, asset, Texture Set, previous PASS and SHA-256. The previous project is backed up as `previous_project_backup.spp`. For unsaved changes it first makes `unsaved_session.spp` and compares current exports with the previous revision. A mismatch blocks the transition. Preserve both versions and investigate. Same-revision verification still uses `--bake-report`.
 
 ### Export with limited GPU memory
 

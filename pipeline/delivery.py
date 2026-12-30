@@ -83,6 +83,39 @@ def inspect_maps(spec, folder, root, report):
         del im
 
 
+def inspect_layers(spec, folder, root, painter, report):
+    """Check actual pixel channels, not just different PNG containers."""
+    targets = qa.layer_targets(spec)
+    size = spec["texture_resolution"]
+    effects = report["layer_effects"] = {}
+    for key in qa.MAPS:
+        layers = [name for name in targets if key in targets[name]]
+        if not layers:
+            continue
+        final = pixels(folder / f'T_{spec["asset"]}_{key}.png', size)
+        for name in layers:
+            muted = pixels(qa.local(root, painter["isolated"][name][key]["filename"], ".png"), size)
+            stats = effects.setdefault(name, {})
+            # One code value of Normal drift alone is not proof of real relief.
+            for channel in ([targets[name][key]] if key != "ORM" else targets[name][key]):
+                indices = slice(0, 3) if channel == "rgb" else "rgb".index(channel)
+                maximum = 0.
+                count = 0
+                for i in range(0, size, 128):
+                    tile = (slice(i, i+128), slice(None), indices)
+                    delta = np.abs(final[tile] - muted[tile])
+                    if delta.ndim == 3:
+                        delta = delta.max(axis=2)
+                    maximum = max(maximum, float(delta.max()))
+                    count += int((delta > (1.5 if key == "Normal_DX" else .5)/255).sum())
+                stats[key+"."+channel] = {"changed_pixels":count, "max_delta":maximum}
+                if not count:
+                    qa.issue(report, "LAYER_EFFECT", f"Check {name}: no clear effect on {key}.{channel}",
+                             "REVIEW" if maximum else "FAIL")
+            del muted
+        del final
+
+
 def inspect_scene(spec, folder, report):
     blend = folder / (spec["asset"] + ".blend")
     bpy.ops.wm.open_mainfile(filepath=str(blend), load_ui=False, use_scripts=False)
@@ -116,12 +149,14 @@ def inspect_scene(spec, folder, report):
 
 
 def main(args):
-    spec_path, folder, output = map(lambda p: Path(p).resolve(),args)
+    spec_path, folder, output = map(lambda p: Path(p).resolve(),args[:3])
     report = qa.begin("delivery")
     try:
         spec = qa.read(spec_path)
         report.update(revision=qa.revision(spec_path),images={})
         inspect_maps(spec,folder,spec_path.parent,report)
+        if qa.layer_targets(spec):
+            inspect_layers(spec, folder, spec_path.parent, qa.read(args[3]), report)
         inspect_scene(spec,folder,report)
     except Exception as exc:
         qa.issue(report,"DELIVERY_ERROR",str(exc))

@@ -1,6 +1,15 @@
 # Changes
 
-## v7-validation · Unreleased / локальные испытания
+## v7.1 · 2026-12-30 · Painter and delivery checks / Painter и проверка поставки
+
+- Fixed the bottom-to-top manifest order. Check the saved stack, masked material channels and each relief layer against isolated exports.
+- Compare exact PNG hashes from saved SPP loads. For approved UV0 repeats, generate a checked bake-only FBX, restore the game mesh and verify assigned mesh maps.
+- Require an explicit workspace path and prior PASS report for revision changes. Back up the previous project and check unsaved session exports before switching.
+- Исправлен порядок слоёв. После открытия SPP проверяются привязки и влияние отдельных слоёв на каналы карт.
+- Для согласованных повторов UV0 создаётся временный FBX. После запекания проверяются возврат игрового меша, назначения карт и совпадение экспорта из сохранённого SPP.
+- Для смены ревизии нужны явный путь и прошлый отчёт PASS. Перед переходом сохраняется резервная копия. Для несохранённой сессии дополнительно сверяются три карты.
+
+## v7-validation · Local baseline / исходная тестовая сборка
 
 - Added per-island fingerprints, Blender face markers, minimum density, viewing constraints, repeatable visibility checks and separate waiver counts. The existing viewing question covers pickup and inventory inspection.
 - Уточнён вопрос об осмотре. Добавлены отпечатки островов, пометки граней в Blender, минимальная плотность, проверка видимости по доступным ракурсам и отдельный учёт исключений.

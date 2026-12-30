@@ -118,9 +118,22 @@ for case, expected in cases.items():
         rows=data['uv']['UV0']['islands']
         pair={"fingerprints":[r['fingerprint'] for r in rows[:2]], "reason":"Identical repeats"}
         spec['approved_uv0']={"stacks":[pair]}
-        check(case+'_approved',spec,None)
+        accepted = check(case+'_approved',spec,None)
+        proof = accepted["bake_copy"]
+        assert proof["duplicate_charts"] == 1 and proof["triangles_shifted"] == 2
+        assert proof["sha256"] == qa.digest(dst/proof["file"]) != qa.digest(dst/spec["mesh"])
+        assert proof["game_sha256"] == qa.digest(dst/spec["mesh"])
         pair['fingerprints'][1]="uv0-v1-"+"0"*64
         check(case+'_stale',spec,'UV_APPROVAL_EXPIRED')
+    if case == 'triple':
+        rows = data["uv"]["UV0"]["islands"]
+        spec["approved_uv0"] = {"stacks":[dict(fingerprints=[rows[a]["fingerprint"], rows[b]["fingerprint"]],
+                                                reason="Three identical faces") for a,b in [(0,1),(1,2),(0,2)]]}
+        triple = check("triple_approved",spec,None)["bake_copy"]
+        assert triple["duplicate_charts"] == 2 and len(triple["representatives"]) == 1
+        assert triple["triangles_shifted"] == 4
+        spec["approved_uv0"]["stacks"].pop()
+        assert "bake_copy" not in check("triple_incomplete",spec,"UV_OVERLAP")
     if case=='td_drift':
         assert [round(r["px_cm"],2) for r in data["uv"]["UV0"]["islands"][:2]]==[5.12,13.55]
 
@@ -157,5 +170,14 @@ for case,baseline,expect in [('no_mask',None,'JOINT_BASELINE'),('match','T_Cube_
     codes=[i["code"] for i in data['issues']]
     assert codes==([expect] if expect else []), (case,codes)
     results[case]=dict(status=qa.finish(data)['status'], codes=codes)
+# The changed ORM red channel cannot prove a change in roughness (green).
+for test, colour, expected in [("wear_ok",(255,141,0),"PASS"),("wear_ao_only",(128,127,0),"FAIL")]:
+    png(dst/"wear_off.png",colour,128)
+    config = dict(spec,layers=[dict(name="wear", mask="mask.png", channels={"Roughness":{}})])
+    paint = {"isolated":{"wear":{"ORM":{"filename":"wear_off.png"}}}}
+    doc = qa.begin("delivery")
+    delivery.inspect_layers(config,dst,dst,paint,doc)
+    assert qa.finish(doc)["status"] == expected
+    results[test] = dict(status=doc["status"], codes=[i["code"] for i in doc["issues"]])
 qa.write(dst/'regression.json',results)
 print("Verified",len(results),"mesh, projection and pixel cases")

@@ -41,7 +41,7 @@ body:
     id: environment
     attributes:
       label: "Версии инструмента, ОС, Blender и Substance 3D Painter"
-      placeholder: "v7-validation, Windows 11, Blender 5.2.4 LTS, Painter 12.1.3"
+      placeholder: "v7.1, Windows 11, Blender 5.2.4 LTS, Painter 12.1.3"
 
   - type: input
     id: model

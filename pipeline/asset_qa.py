@@ -84,6 +84,25 @@ def validate_inputs(spec, revision, m, p, mesh_path, root):
         raise ValueError("Painter project changed or missing")
     if not {"AO","Normal"}<=set(p["baked_maps"]) or not (p.get("bake_performed") or p.get("prior_bake")):
         raise ValueError("Missing bake evidence")
+    if spec.get("approved_uv0", {}).get("stacks"):
+        if (not m.get("bake_copy") or m["bake_copy"] != p.get("bake_copy") or
+                p.get("game_mesh_verified") is not True or
+                Path(p["restored_mesh"]).resolve() != qa.local(root, spec["mesh"], ".fbx")):
+            raise ValueError("Missing stacked bake or restored game mesh evidence")
+    if spec.get("layers"):
+        expected = [v["name"] for v in reversed(spec["layers"])]
+        if (p.get("stack_order_verified") is not True or p.get("reference_mode") != "two_saved_loads"
+                or [v["name"] for v in p["verified_stack"]] != expected):
+            raise ValueError("Unverified layer order or export reference")
+        if any(p["exports"]["diagnostic"][k]["sha256"] != p["exports"]["on"][k]["sha256"]
+               for k in qa.MAPS):
+            raise ValueError("Layer isolation changed exported maps")
+        for name, targets in qa.layer_targets(spec).items():
+            for key in targets:
+                row = p["isolated"][name][key]
+                if (qa.digest(qa.local(root, row["filename"], ".png")) != row["sha256"] or
+                        row["sha256"] == p["exports"]["reopened"][key]["sha256"]):
+                    raise ValueError(f"Missing or ineffective isolated layer: {name} / {key}")
     if spec["verify_relief"] and (p.get("normal_mixing_verified") is not True
                                   or p.get("relief_changes_normal") is not True):
         raise ValueError("Unverified relief or Normal Mixing")
@@ -118,7 +137,9 @@ def collect(args, report):
                   uv=m["uv"], limits=m["limits"], projection=m["projection"],
                   inspection=m.get("inspection"), approved_uv0=m.get("approved_uv0",{}),
                   painter={k:p.get(k) for k in ("baked_maps","normal_mixing_verified","relief_changes_normal",
-                                                "project_sha256","equal_after_reopen","bake_performed")})
+                                                "project_sha256","equal_after_reopen","bake_performed",
+                                                "stack_order_verified","reference_mode","bake_copy",
+                                                "game_mesh_verified","previous_revision")})
     asset, folder = spec["asset"], args.delivery
     expected = {f"SM_{asset}.fbx":rev["mesh"], asset+".blend":None}
     for key in qa.MAPS:
@@ -129,12 +150,15 @@ def collect(args, report):
         if sha and qa.digest(folder/name)!=sha:
             raise ValueError(f"Delivery revision mismatch: {name}")
     path = args.out/"delivery.json"
-    if blender(args.blender,"delivery.py",args.out/"delivery.log",manifest,folder,path):
+    extra = [args.painter_report.resolve()] if qa.layer_targets(spec) else []
+    if blender(args.blender,"delivery.py",args.out/"delivery.log",manifest,folder,path,*extra):
         raise RuntimeError("Delivery check failed, see delivery.log")
     check = qa.read(path)
     if check.get("revision")!=rev or qa.revision(manifest)!=rev:
         raise ValueError("Delivery inputs changed")
     report["stages"]["delivery"] = check
+    if set(check.get("layer_effects", {})) != set(qa.layer_targets(spec)):
+        raise ValueError("Missing per-layer pixel checks")
     report["issues"].extend(check["issues"])
     if check["status"]!="PASS":
         if not check["issues"]:

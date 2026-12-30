@@ -6,13 +6,14 @@
 import argparse
 import json
 import os
-import re
 import struct
 import sys
 import time
 from pathlib import Path
 
 import qa_common as qa
+import painter_checks as checks
+from painter_checks import resource_key, CHANNEL_NAMES
 
 from substance_painter_mcp.client import PainterRemote
 from substance_painter_mcp.operations import PainterOperations
@@ -20,7 +21,6 @@ from substance_painter_mcp.operations import PainterOperations
 
 MAP_SUFFIXES = {"BaseColor": "_BaseColor.png", "ORM": "_OcclusionRoughnessMetallic.png",
                 "Normal_DX": "_Normal.png"}
-CHANNEL_NAMES = {"Roughness": "SpecularRoughness", "Metallic": "BaseMetalness"}
 MASK_SOURCE = """
 import substance_painter.layerstack as layerstack
 import substance_painter.resource as resource
@@ -45,11 +45,6 @@ def png_size(path):
     if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
         raise ValueError(f"Expected a PNG export: {path.name}")
     return struct.unpack(">2I", header[16:24])
-
-
-def resource_key(url):
-    # Painter renumbers embedded project libraries whenever a saved project opens.
-    return re.sub(r"^resource://project\d+/", "resource://project/", url)
 
 
 def stage_path(root, filename, suffix):
@@ -83,6 +78,10 @@ class PainterBatch:
         self.calls = []
         self.resources = {}
         self.context_checks = []
+        self.previous_report = None
+        self.bake_mesh = None
+        self.bake_record = None
+        self.transition = None
 
     def call(self, operation, **kwargs):
         self.calls.append(operation)
@@ -152,29 +151,61 @@ class PainterBatch:
         if self.fresh_bake and self.project.exists():
             raise FileExistsError("fresh_bake requires an unused .spp path. Preserve the previous revision.")
         if self.project.is_file():
+            if self.bake_mesh:
+                raise ValueError("Stacked bake needs a new SPP. Use verify for a saved revision")
             self.open()
             return self.bake()
         current = self.call("project_info")
         transition = {}
         if current["open"]:
             opened = Path(current["path"] or "").resolve()
-            if replace is None or opened != replace.resolve() or not opened.is_relative_to(self.root.parent):
+            if replace is None or opened != replace.resolve() or not opened.is_relative_to(self.root):
                 raise RuntimeError("Close the current Painter project or specify the approved workspace copy")
+            self.transition = checks.previous(self, replace, output)
             transition = {"replace_current": True,
-                          "backup_current_path": str(output / "previous_project_backup.spp")}
+                          "backup_current_path": str(output / "previous_project_backup.spp"),
+                          "backup_mode": "Full"}
+        elif replace is not None:
+            raise RuntimeError("Expected previous workspace project is no longer open")
         created = self.call("create_project", mesh_file_path=str(mesh), output_path=str(self.project),
                             settings={"normal_map_format": "DirectX", "project_workflow": "Default",
                                       "default_texture_resolution": min(self.resolution, 2048)},
                             confirm=True, **transition)
         self.wait_for_job("get_project_creation_job", created["job_id"])
+        if self.transition:
+            backup = Path(transition["backup_current_path"])
+            if not backup.stat().st_size or qa.digest(replace) != self.transition["previous_sha256"]:
+                raise RuntimeError("Project transition backup verification failed")
+            self.transition.update(backup=str(backup), backup_sha256=qa.digest(backup))
         if self.texture_set not in self.call("project_info")["texture_sets"]:
             raise RuntimeError(f"New project has no Texture Set {self.texture_set}")
+        if self.bake_mesh:
+            return self.bake_stacked(mesh)
         return self.bake()
 
-    def bake(self):
+    def bake_stacked(self, game):
+        proof = self.bake_record
+        if qa.digest(game) != proof["game_sha256"] or qa.digest(self.bake_mesh) != proof["sha256"]:
+            raise RuntimeError("Stacked bake input changed")
+        checks.reload_mesh(self, game, self.bake_mesh)
+        try:
+            result = self.bake(temporary=True)
+            maps = checks.assigned(self)
+        finally:
+            # Never save the project while the temporary UV layout is active.
+            if qa.digest(game) != proof["game_sha256"]:
+                raise RuntimeError("Game mesh changed. Reopen the saved project before continuing")
+            checks.reload_mesh(self, self.bake_mesh, game)
+        if (checks.assigned(self) != maps or qa.digest(self.bake_mesh) != proof["sha256"] or
+                not {"Normal", "WorldSpaceNormal", "AO", "Curvature", "Position", "Thickness"} <= maps.keys()):
+            raise RuntimeError("Baked maps missing or changed after restoring game mesh")
+        self.call("save_project", mode="Incremental", confirm=True)
+        return dict(result, bake_copy=proof, restored_mesh=str(game), assigned_after_reload=maps)
+
+    def bake(self, temporary=False):
         state = self.call("inspect_baking", texture_set=self.texture_set)["texture_sets"][0]
         baked = [item["usage"] for item in state["mesh_maps"] if item["resource"]]
-        if not self.fresh_bake and {"AO", "Normal"} <= set(baked):
+        if not temporary and not self.fresh_bake and {"AO", "Normal"} <= set(baked):
             return {"baked_maps": baked, "bake_performed": False}
         if self.sources:
             cage = self.sources.get("cage")
@@ -201,7 +232,8 @@ class PainterBatch:
         baked = [item["usage"] for item in state["mesh_maps"] if item["resource"]]
         if not {"AO", "Normal"} <= set(baked):
             raise RuntimeError("Painter finished but did not assign AO and Normal")
-        self.call("save_project", mode="Incremental", confirm=True)
+        if not temporary:
+            self.call("save_project", mode="Incremental", confirm=True)
         return {"baked_maps": baked, "bake_performed": True}
 
     def resource(self, image):
@@ -238,7 +270,7 @@ class PainterBatch:
             if entry.get("mask"):
                 self.resource(entry["mask"])
 
-        # Painter inserts each recipe entry at the top. The manifest lists bottom to top.
+        # The connector expects top-first and reverses internally when inserting.
         recipe = []
         for entry in layers:
             channels = list(entry["channels"])
@@ -251,7 +283,7 @@ class PainterBatch:
                 item["mask"] = {"background": "Black", "enabled": True}
             recipe.append(item)
 
-        summary = self.call("create_layer_recipe", texture_set=self.texture_set, recipe=recipe)
+        summary = self.call("create_layer_recipe", texture_set=self.texture_set, recipe=recipe[::-1])
         nodes = {item["name"]: item for item in summary["nodes"]}
         for entry in layers:
             root = nodes[entry["name"]]
@@ -261,7 +293,8 @@ class PainterBatch:
                 url = self.resource(conf["image"])
                 self.call("set_fill_resource", uid=uid, channel=channel, resource_url=url)
                 if "opacity" in conf:
-                    self.call("set_layer_properties", uid=uid, channel=channel, opacity=conf["opacity"])
+                    self.call("set_layer_properties", uid=uid, channel=CHANNEL_NAMES.get(channel, channel),
+                              opacity=conf["opacity"])
                 actual = self.call("get_fill_sources", uid=uid)["channels"]
                 source = actual.get(CHANNEL_NAMES.get(channel, channel), {})
                 if len(actual) != 1 or source.get("resource_url") != url:
@@ -273,8 +306,9 @@ class PainterBatch:
                 uid = result["effects"][0]["uid"]
                 if self.mask_source(uid, url) != url:
                     raise RuntimeError(f"Mask source mismatch for {entry['name']}")
+        bindings = checks.stack(self)
         self.call("save_project", mode="Incremental", confirm=True)
-        return {"layers_authored": names}
+        return {"layers_authored": names, "authored_stack": bindings}
 
     def regions(self):
         names = self.spec["verify_relief"]
@@ -315,9 +349,20 @@ class PainterBatch:
 
     def verify(self, output):
         self.check_context("before_verify")
+        stack = checks.stack(self)
+        if stack:
+            # Start isolation from the serialized project, not the transient
+            # compositor state left by resource imports and opacity changes.
+            self.reopen()
+            self.check_context("isolation_load")
+            if checks.stack(self) != stack:
+                raise RuntimeError("Authored layer bindings changed on first load")
         relief = bool(self.spec["verify_relief"])
         before = self.regions() if relief else []
-        on = self.export(output / "on")
+        diagnostic = self.export(output / "diagnostic") if stack else None
+        isolated = checks.isolate(self, output, diagnostic)
+        if not stack:
+            on = self.export(output / "on")
         toggled = []
         try:
             for region in before:
@@ -327,11 +372,24 @@ class PainterBatch:
         finally:
             for uid in toggled:
                 self.call("set_layer_properties", uid=uid, visible=True, channel="Height")
+        if checks.stack(self) != stack:
+            raise RuntimeError("Layer bindings changed during isolation")
         self.call("save_project", mode="Incremental", confirm=True)
+        if stack:
+            # GPU compositing after toggles can differ from a saved SPP by 1 LSB.
+            # Compare two clean loads of the same bytes, with no intervening writes.
+            self.reopen()
+            self.check_context("reference_load")
+            if checks.stack(self) != stack:
+                raise RuntimeError("Layer stack changed on reference load")
+            on = self.export(output / "on")
+            saved_hash = qa.digest(self.project)
         self.reopen()
         self.check_context("after_reopen")
         after = self.regions() if relief else []
         reopened = self.export(output / "reopened")
+        if stack and (checks.stack(self) != stack or qa.digest(self.project) != saved_hash):
+            raise RuntimeError("Saved Painter project or layer bindings changed across loads")
         bindings = ("name", "height", "mask")
         if [[resource_key(r[k]) for k in bindings] for r in before] != [
             [resource_key(r[k]) for k in bindings] for r in after
@@ -341,7 +399,10 @@ class PainterBatch:
         changed = on["Normal_DX"]["sha256"] != off["Normal_DX"]["sha256"] if relief else None
         if changed is False:
             raise RuntimeError("Relief had no effect on Normal")
-        return {"relief_layers": after, "exports": {"on": on, "off": off, "reopened": reopened},
+        return {"relief_layers": after, "exports": {"on": on, "off": off, "reopened": reopened,
+                                                    "diagnostic": diagnostic},
+                "stack_order_verified": bool(stack), "verified_stack": stack, "isolated": isolated,
+                "reference_mode": "two_saved_loads" if stack else "before_after",
                 "equal_after_reopen": same, "relief_changes_normal": changed}
 
 
@@ -351,6 +412,7 @@ def main():
     parser.add_argument("manifest", type=Path)
     parser.add_argument("result", help="New directory for the report inside the asset workspace")
     parser.add_argument("--replace-workspace-copy", type=Path)
+    parser.add_argument("--previous-report", type=Path, help="Verified report for the open previous SPP")
     parser.add_argument("--mesh-report", type=Path, required=True)
     parser.add_argument("--bake-report", type=Path, help="Prior run that baked this mesh for this project")
     args = parser.parse_args()
@@ -371,6 +433,9 @@ def main():
         if checked.get("sha256") != report["revision"]["mesh"] or not checked.get("projection"):
             raise ValueError("Incomplete mesh checks")
         batch = PainterBatch(manifest)
+        batch.previous_report = args.previous_report
+        batch.bake_record = checked.get("bake_copy")
+        batch.bake_mesh = checks.bake_path(root, args.mesh_report, checked, batch.spec)
         report.update(asset=batch.spec["asset"], texture_set=batch.texture_set,
                       mesh_report=qa.digest(args.mesh_report), project=str(batch.project))
         if args.bake_report:
@@ -383,6 +448,11 @@ def main():
                     prior.get("project_sha256") != qa.digest(batch.project)):
                 raise ValueError("No matching recorded bake")
             report["prior_bake"] = qa.digest(args.bake_report)
+            if batch.bake_mesh:
+                if prior.get("bake_copy") != batch.bake_record:
+                    raise ValueError("Stacked bake report differs from this mesh check")
+                for key in ("bake_copy", "restored_mesh", "assigned_after_reload"):
+                    report[key] = prior[key]
         if args.command == "run":
             report["fresh_bake"] = batch.fresh_bake
             report.update(batch.prepare(args.replace_workspace_copy, target))
@@ -397,6 +467,11 @@ def main():
             assigned = batch.call("inspect_baking", texture_set=batch.texture_set)["texture_sets"][0]
             maps = [m["usage"] for m in assigned["mesh_maps"] if m["resource"]]
             report["baked_maps"] = maps
+            if batch.bake_mesh:
+                if checks.assigned(batch) != report.get("assigned_after_reload"):
+                    raise RuntimeError("Stacked bake assignments changed on reopen")
+                checks.check_mesh(batch, qa.local(root, batch.spec["mesh"], ".fbx"))
+                report["game_mesh_verified"] = True
             if not {"AO", "Normal"} <= set(maps):
                 raise RuntimeError("Missing baked AO or Normal after reopening")
             if not report.get("bake_performed") and not report.get("prior_bake"):
@@ -404,6 +479,11 @@ def main():
             mismatches = [k for k, same in report["equal_after_reopen"].items() if not same]
             if mismatches:
                 qa.issue(report, "REOPEN_DIFF", "Changed exports: " + ", ".join(mismatches))
+            diagnostic = report["exports"].get("diagnostic")
+            if diagnostic:
+                changed = [k for k in qa.MAPS if diagnostic[k]["sha256"] != report["exports"]["on"][k]["sha256"]]
+                if changed:
+                    qa.issue(report, "ISOLATION_DIFF", "Changed after layer isolation: " + ", ".join(changed))
             if batch.sources and "cage" not in batch.sources:
                 qa.issue(report, "RAY_SETTINGS", "Confirm distance settings against Painter", "REVIEW")
         else:
@@ -414,6 +494,8 @@ def main():
         report["error"] = str(error)
         qa.issue(report, "PAINTER_ERROR", str(error))
     finally:
+        if batch and batch.transition:
+            report["previous_revision"] = batch.transition
         report["paint_context"] = batch.context_checks if batch else []
         if batch and batch.spec.get("verify_relief") and batch.context_checks:
             report["normal_mixing_verified"] = all(

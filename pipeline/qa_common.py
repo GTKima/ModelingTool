@@ -7,11 +7,29 @@ import json
 import math
 from pathlib import Path
 
-FORMAT = "v7-validation"
+FORMAT = "v7.1"
 CODES = {"PASS": 0, "FAIL": 1, "REVIEW": 2}
 REPAIRABLE = {"INVERTED_NORMAL", "INCONSISTENTLY_WOUND_EDGES", "NONPOSITIVE_COMPONENT_VOLUME",
               "TD_ISLAND", "TD_GLOBAL"}
 MAPS = ("BaseColor", "ORM", "Normal_DX")
+
+
+def layer_targets(spec):
+    """Expected exported channels for relief and masked material overlays."""
+    targets = {}
+    for layer in spec.get("layers", []):
+        if not layer.get("mask") and layer["name"] not in spec.get("verify_relief", []):
+            continue
+        checks = {}
+        for channel in layer["channels"]:
+            binding = {"Height": ("Normal_DX", "rgb"), "BaseColor": ("BaseColor", "rgb"),
+                       "Roughness": ("ORM", "g"), "Metallic": ("ORM", "b")}.get(channel)
+            if binding:
+                key, swizzle = binding
+                checks[key] = checks.get(key, "") + swizzle
+        if checks:
+            targets[layer["name"]] = checks
+    return targets
 
 
 def digest(path):

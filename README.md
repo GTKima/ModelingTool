@@ -1,6 +1,6 @@
 # ModelingTool · GodTierStudio
 
-**v7-validation · local test build** · [Русский](README.ru.md) · [All 13 examples](examples/README.md) · [Results CSV](examples/metrics.csv) · [Setup and troubleshooting](docs/setup.md)
+**v7.1 · [Download kit](https://github.com/GTKima/ModelingTool/releases/download/v7.1/v7.1.zip)** · [Русский](README.ru.md) · [All 13 examples](examples/README.md) · [Results CSV](examples/metrics.csv) · [Setup and troubleshooting](docs/setup.md)
 
 Turn a reference into a static game prop with Codex, Blender and Substance 3D Painter. Review the drawings, choose a triangle budget and approve which details should be geometry, normal-map relief or color. The kit includes the agent instructions, mesh checks, a Painter batch runner and a patched Painter MCP connector.
 
@@ -28,9 +28,13 @@ An optional repair pass corrects normal orientation and island scale on a copy o
 
 [Commands, thresholds and limits](pipeline/validation.md#en) · One static mesh and one Texture Set.
 
+## Painter changes
+
+Version 7.1 preserves the requested stack order and measures the effect of masked wear and individual relief layers. Approved repeats use a temporary bake FBX. The runner restores the game mesh and compares exports from the saved SPP byte for byte. It verifies and backs up the previous workspace project before switching revisions. [Checks and revision changes](pipeline/README.md#revision-en).
+
 ## Try it with one reference
 
-1. Use the supplied `v7-validation.zip` or run `python scripts/package.py` from this checkout to build it in `dist/`.
+1. [Download the v7.1 kit](https://github.com/GTKima/ModelingTool/releases/download/v7.1/v7.1.zip) or run `python scripts/package.py` from this checkout to build it in `dist/`.
 2. In a fresh Codex chat with access to a local workspace, attach the kit and your reference. The tested environment for these assets was Windows, Blender **5.2.4 LTS** and Substance 3D Painter **12.1.3**. See [requirements](docs/setup.md) for dependencies and permissions.
 3. Send this prompt.
 
@@ -44,7 +48,7 @@ Use one chat per asset. Review the assumptions, dimensions and numbered preview 
 
 ## What production looked like
 
-The 13 approved examples span **3,384–29,704 triangles**. The median recorded chat time was **61.8 minutes** including preparation and separate revisions. These are historical v4-opt and v5-bugfix projects. Some use project-specific smart materials. Production time for v7-validation has yet to be measured.
+The 13 approved examples span **3,384–29,704 triangles**. The median recorded chat time was **61.8 minutes** including preparation and separate revisions. These are historical v4-opt and v5-bugfix projects. Some use project-specific smart materials. No comparable multi-asset benchmark is available for v7.1 yet.
 
 [Download the interactive gallery](https://github.com/GTKima/ModelingTool/releases/download/v1.0.0/ModelingTool-gallery.zip) · [Method and limitations](docs/method.md) · [Changes](CHANGELOG.md)
 

@@ -19,6 +19,7 @@ from overlap import measure
 from projection import check_projection
 from uv_intent import triangle_uv_charts, source_markers
 import waivers
+import bake_copy
 
 
 def cross2(a, b):
@@ -282,7 +283,7 @@ def topology(mesh):
     return report
 
 
-def inspect(fbx, manifest, spec, report):
+def inspect(fbx, manifest, spec, report, bake_path):
     report["inspection"] = waivers.inspection(spec)
     marked = source_markers(spec, manifest.parent)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -338,6 +339,8 @@ def inspect(fbx, manifest, spec, report):
             uv = np.array([item.vector for item in layer.uv], dtype=np.float64)[loops]
             result = uv_audit(indices, xyz, uv, size, border, spec, layer.name, approvals, report, marked)
             report["uv"][layer.name] = result
+            if layer.name == "UV0":
+                uv0 = uv
             if result["degenerate_faces"]:
                 qa.issue(report, "UV_DEGENERATE", f"{layer.name} has degenerate UV triangles")
     report["approved_uv0"] = approvals
@@ -362,6 +365,8 @@ def inspect(fbx, manifest, spec, report):
         if count and key not in ("components", "bad_vertex_examples"):
             qa.issue(report, key.upper(), f"{key}: {count if type(count) is int else len(count)}")
     report["projection"] = check_projection(spec, manifest.parent, xyz, indices, report)
+    if not report["issues"] and approvals.get("stacks"):
+        report["bake_copy"] = bake_copy.build(fbx, bake_path, indices, uv0, report["uv"]["UV0"])
 
 
 def main(args):
@@ -386,7 +391,7 @@ def main(args):
             report["revision"] = qa.revision(manifest)
         else:
             report["revision"] = {"manifest": qa.digest(manifest), "mesh": qa.digest(fbx)}
-        inspect(fbx, manifest, spec, report)
+        inspect(fbx, manifest, spec, report, report_path.with_suffix(".bake.fbx"))
         if "mesh" in spec and report["revision"] != qa.revision(manifest):
             raise ValueError("Inputs changed during validation")
         json.dumps(report, allow_nan=False)

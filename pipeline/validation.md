@@ -1,4 +1,4 @@
-# v7-validation · Asset QA
+# v7.1 · Asset QA
 
 [Русский](#ru) · [English](#en) · [Пример / Example](asset.example.json)
 

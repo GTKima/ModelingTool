@@ -1,4 +1,4 @@
-# Game asset from a reference · v7-validation
+# Game asset from a reference · v7.1
 
 © 2026 GodTierStudio · ModelingTool · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · [NOTICE](../NOTICE.md)
 
@@ -21,7 +21,7 @@ Check application installation, MCP server registration in the current client, a
 | MCP | For Blender, install and register the server if needed, enable its application-side component, and verify the connection by querying the scene. For Painter, use the fixed connector below. [Blender Lab MCP](https://www.blender.org/lab/mcp-server/) |
 | Skills | For modeling, find and read `blender-modeler/SKILL.md`. If missing, install it from the author's repository. Check for texturing skills named by the project. Install a missing skill from the specified source or ask for its URL. If the project names no Painter skill, follow section 7. After installation, verify that the current session can read the skill. [blender-modeler](https://github.com/calebrisc/blender-modeler) |
 
-**Use the fixed Painter connector bundled with `v7-validation`.** The archive sits beside the `ru` and `en` folders. If these instructions were shared on their own, find `SubstancePainterMCP.zip` in the bundle or ask the user for it. Reuse a working connection that runs this build. [Fixed Painter MCP](../SubstancePainterMCP.zip)
+**Use the fixed Painter connector bundled with `v7.1`.** The archive sits beside the `ru` and `en` folders. If these instructions were shared on their own, find `SubstancePainterMCP.zip` in the bundle or ask the user for it. Reuse a working connection that runs this build. [Fixed Painter MCP](../SubstancePainterMCP.zip)
 
 On Windows, extract the archive. Run these commands from the extracted `SubstancePainterMCP` folder.
 
@@ -150,6 +150,8 @@ After removing faces, verify closure, both UV sets and the tangent basis on the 
 **Once the FBX and UVs are ready, call a dedicated Painter agent.** Provide the path to the exact FBX revision, bake sources, references and source artwork, viewing angle and distance, agreed finish and map resolution, two or three defining material cues, and destinations for the project and maps. If the primary agent changes geometry or UVs, send the revised FBX and affected sources to the Painter and technical QA agents. The Painter agent updates the mesh, bakes, masks, and exports as needed. Technical QA repeats the affected checks. Include the background rule from section 1 and the exact Texture Set name in the handoff.
 
 **The Painter agent** owns the working `.spp` and exports the game maps at the agreed resolution from its final layer stack. On failure, check state through MCP and follow the recovery steps below. Keep Painter in the background as specified in section 1. Route questions through the primary agent, including requests for approval to close another unsaved project or switch authoring applications. The Painter agent handles source import, baking, and all edits to the `.spp`.
+
+**v7.1 checks.** List layers bottom to top. The scripts handle MCP ordering and temporary bake meshes for approved UV0 repeats. Keep mesh and Painter output directories through `final`. Check that all three exports match and individual layers affect their maps. Follow the [backup procedure](../pipeline/README.md#revision-en) before switching from an open workspace copy. Stop on a mismatch.
 
 **Limited GPU memory.** For 4K export on a 4 GB GPU or after a `GPU Device lost` error, use [sequential export](../pipeline/README.md#export-with-limited-gpu-memory) via MCP and authorized APIs in place of the combined batch export. Keep the agreed delivery resolution.
 

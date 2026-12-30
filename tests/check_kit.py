@@ -13,6 +13,8 @@ import zipfile
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "scripts"))
+from package import FILES, VERSION
 
 
 def read(path):
@@ -32,15 +34,16 @@ def main():
     args=parser.parse_args()
     work=args.out.resolve()
     work.mkdir(parents=True)
-    archive=HERE.parent/"dist/v7-validation.zip"
+    archive=HERE.parent/"dist"/(VERSION+".zip")
     with zipfile.ZipFile(archive) as z:
+        assert z.namelist() == [VERSION + "/" + name for name in FILES]
         for member in z.namelist():
-            if (not member.startswith("v7-validation/") or
-                    not (work/member).resolve().is_relative_to(work/"v7-validation")):
+            if (not member.startswith(VERSION+"/") or
+                    not (work/member).resolve().is_relative_to(work/VERSION)):
                 raise ValueError(member)
             assert z.read(member)==(HERE.parent/member.split("/",1)[1]).read_bytes()
         z.extractall(work)
-    driver=[sys.executable,work/"v7-validation/pipeline/asset_qa.py"]
+    driver=[sys.executable,work/VERSION/"pipeline/asset_qa.py"]
     blender=[args.blender,"--background","--factory-startup","--disable-autoexec",
              "--python-exit-code","1","--python"]
     models=work/"models"
