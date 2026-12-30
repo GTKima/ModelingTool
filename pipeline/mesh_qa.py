@@ -3,7 +3,6 @@
 
 """Re-import a static single-mesh FBX and verify the agreed asset parameters."""
 
-import hashlib
 import json
 import sys
 from collections import defaultdict
@@ -14,29 +13,16 @@ import bpy
 import numpy as np
 from io_scene_fbx.parse_fbx import parse
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qa_common as qa
+from overlap import measure
+from projection import check_projection
+from uv_intent import triangle_uv_charts, source_markers
+import waivers
+
 
 def cross2(a, b):
     return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
-
-
-def triangle_uv_charts(indices, uv):
-    roots = list(range(len(uv)))
-
-    def find(i):
-        while i != roots[i]:
-            roots[i] = roots[roots[i]]
-            i = roots[i]
-        return i
-
-    edges = {}
-    for face, corners in enumerate(indices):
-        for a, b in ((0, 1), (1, 2), (2, 0)):
-            if corners[a] > corners[b]:
-                a, b = b, a
-            key = (corners[a], corners[b], *uv[face, a], *uv[face, b])
-            previous = edges.setdefault(key, face)
-            roots[find(face)] = find(previous)
-    return np.array([find(i) for i in range(len(uv))])
 
 
 def nearby_triangles(uv, radius):
@@ -52,7 +38,7 @@ def nearby_triangles(uv, radius):
                 current = bins[x, y]
                 pairs.update((j, i) for j in current)
                 current.append(i)
-    pairs = np.array(list(pairs), dtype=int)
+    pairs = np.array(sorted(pairs), dtype=int).reshape(-1, 2)
     a, b = pairs.T
     keep = np.all((lo[a] <= hi[b] + radius) & (lo[b] <= hi[a] + radius), axis=1)
     return a[keep], b[keep]
@@ -85,7 +71,9 @@ def weighted_quantile(values, weights, quantiles):
     return np.interp(quantiles, steps, values[sorted_indices]).tolist()
 
 
-def uv_audit(indices, xyz, uv, resolution, expected_border):
+def uv_audit(indices, xyz, uv, resolution, expected_border, policy, layer, exceptions, report, marked):
+    if not np.isfinite(uv).all() or uv.min() < -1e-5 or uv.max() > 1.00001:
+        raise ValueError(f"{layer}: UVs outside 0..1 or non-finite")
     shapes = triangle_uv_charts(indices, uv)
     projected_areas = abs(cross2(uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0])) / 2
     v1, v2 = xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0]
@@ -115,34 +103,96 @@ def uv_audit(indices, xyz, uv, resolution, expected_border):
     _, chart_index = np.unique(shapes, return_inverse=True)
     chart_uv_areas = np.bincount(chart_index, weights=projected_areas)
     chart_areas = np.bincount(chart_index, weights=areas)
-    chart_density = resolution * np.sqrt(chart_uv_areas / chart_areas) / 100
+    chart_density = resolution * np.sqrt(chart_uv_areas / np.maximum(chart_areas, 1e-30)) / 100
     chart_span = []
-    for index in range(len(chart_density)):
-        points = uv[chart_index == index].reshape(-1, 2)
+    groups = np.split(np.argsort(chart_index, kind="stable"), np.cumsum(np.bincount(chart_index))[:-1])
+    for group in groups:
+        points = uv[group].reshape(-1, 2)
         _, singular, axes = np.linalg.svd(points - points.mean(axis=0), full_matrices=False)
         chart_span.append(float(np.ptp(points @ axes[1]) * resolution) if len(singular) > 1 else 0.0)
 
     bad = np.flatnonzero(overlaps)
-    worst = np.argsort(-areas * (anisotropy > 1.6))[:10]
+    target = qa.number(policy["texel_density_px_cm"], 1e-6)
+    tolerance = qa.number(policy.get("island_tolerance_pct", 5), 0, 100)
+    stretch = qa.number(policy.get("max_stretch", 1.6), 1)
+    over = anisotropy > stretch
+    worst = np.argsort(-areas * over)[:10]
+    ids = np.array([int(g[0]) for g in groups])
+    stack = set()
+    if layer == "UV0":
+        keys, allowed, stack = waivers.resolve(xyz, uv, groups, ids, exceptions, report)
+    total, pair_areas, unexpected, examples = measure(
+        uv, a[bad], b[bad], ids[chart_index], stack)
+    chart_sizes = dict(zip(ids, chart_uv_areas))
+    for x, y in stack:
+        size = pair_areas.get((x, y), 0)
+        if not size or not all(np.isclose(size, chart_sizes[i], atol=1e-12, rtol=1e-5) for i in (x, y)):
+            qa.issue(report, "UV_STACK", f"UV0 stack {x}/{y} is missing or only partially shared")
+    if unexpected:
+        qa.issue(report, "UV_OVERLAP", f"{layer}: {unexpected} unapproved triangle pairs",
+                 faces=examples, layer=layer)
+    # Exclude only the approved shared footprint from the padding test.
+    if stack:
+        stacked = np.array([tuple(sorted((int(x), int(y)))) in stack for x, y in
+                            zip(ids[chart_index[a[between]]], ids[chart_index[b[between]]])], dtype=bool)
+    else:
+        stacked = np.zeros(len(distances), dtype=bool)
+    short = (~stacked) & (distances * resolution < expected_border * 2 - 0.01)
+    gaps = distances[~stacked] * resolution
+    border = min(vertex_bounds[0], 1-vertex_bounds[1]) * resolution
+    if short.any() or border < expected_border - 0.01:
+        pairs = np.stack((a[between][short], b[between][short]), axis=1)[:10]
+        qa.issue(report, "UV_PADDING", f"{layer}: insufficient island or border padding",
+                 layer=layer, faces=pairs.tolist(), border_px=border,
+                 measured_px=float(gaps.min()) if gaps.size else None, required_px=2*expected_border)
+    limits = qa.number(policy.get("stretch_area_pct", 1), 0, 100)
+    fraction = float(areas[over].sum() / areas.sum())
+    if fraction*100 > limits + 1e-8:
+        qa.issue(report, "UV_STRETCH", f"{layer}: {fraction:.2%} of area exceeds {stretch:g}x",
+                 "REVIEW", layer=layer, faces=[int(i) for i in worst if over[i]])
+    delta = (chart_density / target - 1)*100
+    chart_rows = []
+    for n, group in enumerate(groups):
+        row = {"id": int(ids[n]), "triangles": len(group), "area_m2": float(chart_areas[n]),
+               "uv_area": float(chart_uv_areas[n]), "px_cm": float(chart_density[n]),
+               "centre_m": xyz[group].mean(axis=(0, 1)).tolist()}
+        if layer == "UV0":
+            row.update(target_px_cm=float(target), delta_pct=float(delta[n]))
+        chart_rows.append(row)
+    details = {}
+    if layer == "UV0":
+        report["density_target_px_cm"] = target
+        details = waivers.density(chart_rows, groups, xyz, areas, keys, allowed, marked,
+                                  report["inspection"], policy, report)
     return {
+        **details,
         "bounds": list(vertex_bounds),
         "edge_border_px": min(vertex_bounds[0], 1 - vertex_bounds[1]) * resolution,
-        "charts": len(chart_density),
+        "charts": len(chart_density), "resolution": resolution,
+        "required_border_px": expected_border, "island_tolerance_pct": tolerance if layer=="UV0" else None,
+        "islands": chart_rows,
+        "overlap_uv_area": total,
+        "overlap_px2": total*resolution**2,
+        "overlap_atlas_pct": total*100,
+        "unapproved_pairs": unexpected,
+        "approved_stacks": sorted(stack),
+        "stretch_limit": stretch, "stretch_limit_area_pct": limits,
+        "area_fraction_over_limit": fraction,
         "atlas_area_fraction": projected_areas.sum().item(),
         "degenerate_faces": int((projected_areas <= 1e-13).sum()),
         "candidate_pairs_tested": len(a),
         "area_overlap_pairs": len(bad),
         "same_chart_overlap_pairs": int(np.count_nonzero(overlaps & ~between)),
         "overlap_examples": [{"faces": [int(a[i]), int(b[i])], "centres_m": [xyz[a[i]].mean(axis=0).tolist(), xyz[b[i]].mean(axis=0).tolist()]} for i in bad[:14]],
-        "closest_cross_chart_padding_px": float(distances.min() * resolution) if len(distances) else None,
-        "pairs_under_nominal_padding": int(np.count_nonzero(distances * resolution < expected_border * 2 - 0.1)),
+        "closest_cross_chart_padding_px": float(gaps.min()) if len(gaps) else None,
+        "pairs_under_nominal_padding": int(short.sum()),
         "target_nominal_padding_px": expected_border * 2,
         "overall_density_px_cm": float(resolution * np.sqrt(projected_areas.sum() / areas.sum()) / 100),
         "chart_density_min_max_px_cm": [float(chart_density.min()), float(chart_density.max())],
         "face_area_weighted_density_p05_p50_p95_px_cm": weighted_quantile(polygon_density, areas, [0.05, 0.5, 0.95]),
         "face_area_weighted_stretch_p50_p95_p99_max": [*weighted_quantile(anisotropy, areas, [0.5, 0.95, 0.99]), float(anisotropy.max())],
         "area_fraction_stretch_over_1p6": areas[anisotropy > 1.6].sum().item() / areas.sum().item(),
-        "largest_stretched_faces": [{"centre_m": xyz[i].mean(axis=0).tolist(), "area_m2": float(areas[i]), "stretch": float(anisotropy[i])} for i in worst if anisotropy[i] > 1.6],
+        "largest_stretched_faces": [{"centre_m": xyz[i].mean(axis=0).tolist(), "area_m2": float(areas[i]), "stretch": float(anisotropy[i])} for i in worst if over[i]],
         "faces_subpixel_altitude": int((altitude < 1).sum()),
         "charts_under_2px_pca_width": sum(width < 2 for width in chart_span),
         "charts_under_4px_pca_width": sum(width < 4 for width in chart_span),
@@ -220,6 +270,8 @@ def topology(mesh):
         connected_volumes.append((count, volume))
     report = {
         "components": len(connected_volumes),
+        "non_manifold_vertices": sum(not v.is_manifold for v in bm.verts),
+        "bad_vertex_examples": [{"id": v.index, "local_m": list(v.co)} for v in bm.verts if not v.is_manifold][:14],
         "non_manifold_edges": sum(not e.is_manifold for e in bm.edges),
         "inconsistently_wound_edges": sum(e.is_manifold and not e.is_contiguous for e in bm.edges),
         "loose_vertices": sum(not v.link_edges for v in bm.verts),
@@ -230,19 +282,23 @@ def topology(mesh):
     return report
 
 
-def inspect(fbx, report_path, spec):
+def inspect(fbx, manifest, spec, report):
+    report["inspection"] = waivers.inspection(spec)
+    marked = source_markers(spec, manifest.parent)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.fbx(filepath=str(fbx), use_custom_normals=True)
     objects = list(bpy.context.scene.objects)
     obj, = (item for item in objects if item.type == "MESH")
     mesh = obj.data
+    if not mesh.polygons or any(len(face.vertices) != 3 for face in mesh.polygons):
+        raise ValueError("Triangulate the FBX before QA")
     mesh.calc_loop_triangles()
     loops = np.array([list(face.loops) for face in mesh.loop_triangles])
     indices = np.array([list(face.vertices) for face in mesh.loop_triangles])
     coords = np.array([obj.matrix_world @ vertex.co for vertex in mesh.vertices], dtype=np.float64)
     xyz = coords[indices]
-    report = {
-        "sha256": hashlib.sha256(fbx.read_bytes()).hexdigest(),
+    report.update({
+        "sha256": qa.digest(fbx),
         "objects": [(item.name, item.type) for item in objects],
         "materials": [material.name if material else None for material in mesh.materials],
         "triangles": len(loops),
@@ -253,14 +309,39 @@ def inspect(fbx, report_path, spec):
         "scale": list(obj.scale),
         "topology": topology(mesh),
         "render_uv": next((layer.name for layer in mesh.uv_layers if layer.active_render), None),
-        "fbx_payload": tangent_payload(fbx),
-    }
+        "fbx_payload": tangent_payload(str(fbx)),
+    })
     report["uv"] = {}
+    dots = np.array([mesh.corner_normals[i].vector.dot(face.normal)
+                     for face in mesh.polygons for i in face.loop_indices])
+    if not np.isfinite(dots).all():
+        raise ValueError("Non-finite corner normals")
+    report["corner_normals"] = {"min_dot": float(dots.min()), "opposed": int((dots < -1e-4).sum())}
+    if dots.min() < -1e-4:
+        qa.issue(report, "INVERTED_NORMAL", "Corner normals point behind their faces",
+                 faces=np.unique(np.flatnonzero(dots < -1e-4)//3)[:14].tolist())
+    elif dots.min() < 1e-4:
+        qa.issue(report, "GRAZING_NORMAL", "Check near-tangent shading normals", "REVIEW")
+    data = report["fbx_payload"]
+    if any("vectors" in v and (not v["finite"] or v["minimum_length"] < 1e-6) for v in data["layers"]):
+        qa.issue(report, "BAD_VECTOR", "Non-finite or zero normal, tangent or binormal")
+    if any(v["handedness_abs_min"] < 0.9 for v in data["tangent_frames"]):
+        qa.issue(report, "TANGENT_FRAME", "Degenerate tangent basis")
+    if [uv.name for uv in mesh.uv_layers] != ["UV0", "UV1"] or report["render_uv"] != "UV0":
+        qa.issue(report, "UV_CHANNELS", "Expected exactly UV0 (active) and UV1")
     settings = ((spec["texture_resolution"], 4), (spec.get("lightmap_resolution", 256), 2))
-    for layer, (size, nominal_border) in zip(mesh.uv_layers, settings):
-        uv = np.array([item.vector for item in layer.uv], dtype=np.float64)[loops]
-        report["uv"][layer.name] = uv_audit(indices, xyz, uv, size, nominal_border)
-    findings = []
+    approvals = spec.get("approved_uv0", {})
+    if not report["topology"]["zero_area_faces"]:
+        for layer, (size, border) in zip(mesh.uv_layers, settings):
+            qa.number(size, 1, 65536)
+            border = qa.number(spec.get("border_px", {}).get(layer.name, border), 0, size/2)
+            uv = np.array([item.vector for item in layer.uv], dtype=np.float64)[loops]
+            result = uv_audit(indices, xyz, uv, size, border, spec, layer.name, approvals, report, marked)
+            report["uv"][layer.name] = result
+            if result["degenerate_faces"]:
+                qa.issue(report, "UV_DEGENERATE", f"{layer.name} has degenerate UV triangles")
+    report["approved_uv0"] = approvals
+    report["limits"] = {k: spec[k] for k in ("triangle_budget","texture_resolution","texel_density_px_cm","overall")}
     technical_checks = (
         (len(objects) == 1, "Expected a single static mesh in the FBX"),
         (obj.name.startswith("UCX_") is False, "Unexpected collision mesh"),
@@ -271,28 +352,54 @@ def inspect(fbx, report_path, spec):
         (np.allclose(report["pivot_m"], spec.get("pivot_m", [0, 0, 0]), atol=1e-5), "Unexpected pivot"),
         (np.allclose(report["rotation_degrees"], [0, 0, 0], atol=1e-3), "Unapplied rotation"),
         (np.allclose(report["scale"], [1, 1, 1]), "Unapplied scale"),
-        (not any(value for name, value in report["topology"].items() if name != "components"),
-         "Nonmanifold, invalid or reversed geometry"),
-        (list(report["uv"]) == ["UV0", "UV1"] and report["render_uv"] == "UV0", "Expected UV0 and UV1"),
-        (len(report["fbx_payload"]["tangent_frames"]) == 2, "Missing FBX tangent frame"),
+        (len(data["tangent_frames"]) == 2, "Expected exactly two FBX tangent frames"),
     )
-    findings.extend(message for okay, message in technical_checks if not okay)
-    for name, result in report["uv"].items():
-        if result["bounds"][0] < -1e-5 or result["bounds"][1] > 1+1e-5 or result["degenerate_faces"]:
-            findings.append(f"{name} has invalid coordinates")
-        if result["area_overlap_pairs"]:
-            findings.append(f"{name} has {result['area_overlap_pairs']} overlaps to review")
-    texel_density = report["uv"].get("UV0", {}).get("overall_density_px_cm")
-    if texel_density is None or abs(texel_density-spec["texel_density_px_cm"]) > spec.get("texel_tolerance", .10):
-        findings.append("UV0 texel density differs from the agreed target")
-    report["findings"] = findings
-    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"triangles": report["triangles"], "dimensions_m": report["dimensions_m"],
-                      "uv0_density_px_cm": texel_density, "findings": findings, "report": str(report_path)}))
-    if findings:
-        raise RuntimeError("FBX QA found issues; see the report")
+    for (okay, message), code in zip(technical_checks,
+            ("OBJECTS","UCX","MATERIAL","BUDGET","BOUNDS","PIVOT","ROTATION","SCALE","TANGENTS"), strict=True):
+        if not okay:
+            qa.issue(report, code, message)
+    for key, count in report["topology"].items():
+        if count and key not in ("components", "bad_vertex_examples"):
+            qa.issue(report, key.upper(), f"{key}: {count if type(count) is int else len(count)}")
+    report["projection"] = check_projection(spec, manifest.parent, xyz, indices, report)
+
+
+def main(args):
+    fbx, report_path, manifest = [Path(x).resolve() for x in args]
+    report = qa.begin("mesh")
+    try:
+        spec = qa.read(manifest)
+        qa.number(spec["triangle_budget"], 1)
+        qa.number(spec["overall"]["tol"], 0)
+        if len(spec["overall"]["dims"]) != 3:
+            raise ValueError("Specify three dimensions")
+        for axis in spec["overall"]["dims"]:
+            qa.number(axis, 0)
+        for size in (spec["texture_resolution"],spec.get("lightmap_resolution",256)):
+            if type(size) is not int or not (1 <= size <= 65536) or size & (size-1):
+                raise ValueError("Texture and lightmap sizes must be powers of two")
+        if not isinstance(spec.get("border_px",{}),dict) or set(spec.get("border_px",{}))-{"UV0","UV1"}:
+            raise ValueError("Use UV0 and UV1 border_px")
+        if "mesh" in spec:
+            if qa.local(manifest.parent, spec["mesh"], ".fbx") != fbx:
+                raise ValueError("FBX does not match the manifest")
+            report["revision"] = qa.revision(manifest)
+        else:
+            report["revision"] = {"manifest": qa.digest(manifest), "mesh": qa.digest(fbx)}
+        inspect(fbx, manifest, spec, report)
+        if "mesh" in spec and report["revision"] != qa.revision(manifest):
+            raise ValueError("Inputs changed during validation")
+        json.dumps(report, allow_nan=False)
+    except Exception as exc:
+        report = qa.begin("mesh")
+        qa.issue(report, "MESH_ERROR", f"{type(exc).__name__}: {exc}")
+    qa.write(report_path, qa.finish(report))
+    print(json.dumps({"status": report["status"], "triangles": report.get("triangles"),
+                      "density_counts": report.get("uv", {}).get("UV0", {}).get("density_counts"),
+                      "findings": report["findings"], "report": str(report_path)}))
+    if report["status"] != "PASS":
+        raise RuntimeError("See mesh QA report: " + report["status"])
 
 
 if __name__ == "__main__":
-    path, report, spec_path = map(Path, sys.argv[sys.argv.index("--") + 1:])
-    inspect(path, report, json.loads(spec_path.read_text(encoding="utf-8")))
+    main(sys.argv[sys.argv.index("--")+1:])

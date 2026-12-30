@@ -4,6 +4,22 @@
   "project": "Example_Asset.spp",
   "fresh_bake": true,
   "texture_set": "M_Example_Asset",
+  "inspection": {
+    "interaction": "static",
+    "closest_m": 1.5,
+    "views": ["front", "back", "left", "right", "top"],
+    "moving_parts": false,
+    "glass": false
+  },
+  "triangle_budget": 15000,
+  "overall": {"dims": [1.0, 1.0, 1.0], "tol": 0.001},
+  "texel_density_px_cm": 10.24,
+  "texel_tolerance": 0.10,
+  "island_tolerance_pct": 5,
+  "lightmap_resolution": 256,
+  "border_px": {"UV0": 4, "UV1": 2},
+  "max_stretch": 1.6,
+  "stretch_area_pct": 1,
   "texture_resolution": 4096,
   "verify_relief": ["01 | Approved ornament"],
   "layers": [

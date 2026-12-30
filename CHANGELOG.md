@@ -1,5 +1,13 @@
 # Changes
 
+## v7-validation · Unreleased / локальные испытания
+
+- Added per-island fingerprints, Blender face markers, minimum density, viewing constraints, repeatable visibility checks and separate waiver counts. The existing viewing question covers pickup and inventory inspection.
+- Уточнён вопрос об осмотре. Добавлены отпечатки островов, пометки граней в Blender, минимальная плотность, проверка видимости по доступным ракурсам и отдельный учёт исключений.
+
+- Added pre-bake QA per island, overlap area, topology, shading normals, projection sampling, an optional correction pass and a five-file delivery report. The bundled Painter connector is unchanged.
+- Добавлены проверка каждого острова, площади наложений, топологии, нормалей и проекции до запекания, исправление на копии и общий отчёт по пяти файлам. Коннектор Painter сохранён.
+
 ## 1.0.0 · v6-public
 
 - Added a bilingual gallery viewer and explicit license notices to the source and the portable ZIP.

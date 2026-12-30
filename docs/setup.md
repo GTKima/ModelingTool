@@ -29,12 +29,17 @@ Run from the repository root in a dedicated environment. Tests use local fixture
 python -m pip install -e "./SubstancePainterMCP[dev]"
 python -m pytest tests SubstancePainterMCP/tests
 python scripts/package.py
+python tests/check_kit.py work/test-new --blender blender
 ```
 
-The portable ZIP contains both instructions, four pipeline files, the license and attribution files, and the patched connector archive. Keep the entire extracted directory together.
+The ZIP test exercises a fresh Blender process, mesh corrections and final acceptance with simulated Painter evidence. Choose a new report directory each time.
+
+The portable ZIP contains both instructions, the validation and Painter scripts, the license and attribution files, and the patched connector archive. Keep the entire extracted directory together.
 
 <a id="ru"></a>
 ## Настройка в Windows
+
+[Как провести автопроверку](../pipeline/validation.md#ru). Для регрессионного теста из исходников используй команды выше с новым каталогом результатов.
 
 Примеры делали на Windows с Blender 5.2.4 LTS и Adobe Substance 3D Painter 12.1.3. Другие версии требуют отдельной проверки. Для коннектора нужен Python 3.10 или новее. Blender, Painter и библиотека материалов студии в поставку не входят.
 

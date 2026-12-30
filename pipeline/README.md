@@ -1,8 +1,10 @@
-# v6-public
+# v7-validation
 
 © 2026 GodTierStudio · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · [NOTICE](../NOTICE.md)
 
 ## Русский
+
+**Сначала выполни [автопроверку v7](validation.md#ru).** До Painter нужен `mesh.json` со статусом PASS. После экспорта запусти `asset_qa.py final`.
 
 Выбери [русскую инструкцию](../ru/AGENTS.md). Сохрани проекты и исходники ассета в отдельной рабочей папке. Для каждой передачи между агентами используй короткую карточку с утверждёнными параметрами, путями к исходникам, текущей версией и незавершёнными проверками. Передавай проверяющему референс и нужный набор ракурсов.
 
@@ -13,9 +15,9 @@
 Запусти Painter с поддержкой Remote Scripting и установи коннектор из комплекта по разделу 1. Запускай сценарий тем же Python, в который установлен `substance-painter-mcp`. Для нового статического ассета с одним Texture Set, атласом 0–1 и запеканием low-as-high подготовь FBX и изображения каналов. Скопируй `asset.example.json` в папку ассета, подставь точные имена и пути. Указывай слои снизу вверх. Пути меша, проекта и текстур относительны к папке карточки. Группы с несколькими каналами получают отдельные Fill-слои с общей маской.
 
 ```text
-python painter_batch.py run <карточка.json> <новая_папка_отчёта>
-python painter_batch.py apply <карточка.json> <новая_папка_отчёта>
-python painter_batch.py verify <карточка.json> <новая_папка_отчёта>
+python painter_batch.py run <карточка.json> <новая_папка_отчёта> --mesh-report <mesh.json>
+python painter_batch.py apply <карточка.json> <новая_папка_отчёта> --mesh-report <mesh.json> --bake-report <previous-report.json>
+python painter_batch.py verify <карточка.json> <новая_папка_отчёта> --mesh-report <mesh.json> --bake-report <previous-report.json>
 ```
 
 После изменения топологии или UV0 выполни проверки разделов 4–7. Для `run` укажи `"fresh_bake": true`, новую версию FBX и свободный путь к `.spp`. Сценарий остановится до обращения к Painter, если проект уже существует. Для нового проекта он запустит запекание даже при назначенных Normal и AO. Без флага или при `false` можно продолжить прежний проект с неизменённым мешем. В отчёте `bake_performed` показывает, выполнялось ли запекание. `apply` и `verify` работают с готовым проектом без нового запекания.
@@ -31,13 +33,15 @@ python painter_batch.py verify <карточка.json> <новая_папка_о
 
 ### Blender
 
-Запусти техническую проверку отдельным процессом Blender на экспортированном FBX. Для статического FBX с одним мешем передай карточку с `overall.dims` в метрах, `overall.tol` в метрах, `triangle_budget`, `texture_resolution` и `texel_density_px_cm`. При заданном pivot передай `pivot_m`. Проверь пункты `findings` и отчёт по UV до приёмки. Намеренно совмещённые повторы UV0 и более сложные FBX разбирай отдельно по инструкции.
+Для диагностики отдельно от основного запуска можно выполнить проверку процессом Blender на экспортированном FBX. Для статического FBX с одним мешем передай карточку с `overall.dims` в метрах, `overall.tol` в метрах, `triangle_budget`, `texture_resolution` и `texel_density_px_cm`. При заданном pivot передай `pivot_m`. Проверь пункты `findings` и отчёт по UV до приёмки. Намеренно совмещённые повторы UV0 и более сложные FBX разбирай отдельно по инструкции.
 
 ```text
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python mesh_qa.py -- <меш.fbx> <отчёт.json> <спецификация.json>
 ```
 
 ## English
+
+**Run [v7 validation](validation.md#en) first.** Painter requires a current PASS in `mesh.json`. After export run `asset_qa.py final`.
 
 Use the [English instructions](../en/AGENTS.md). Keep asset projects and sources in a dedicated workspace. Hand each agent a compact brief containing the approved settings, input paths, current revision, and outstanding checks. Supply the reference and the relevant views to visual review.
 
@@ -48,9 +52,9 @@ All agents work in the background. The primary agent must obtain explicit user a
 Start Painter with Remote Scripting enabled and install the bundled connector from section 1. Run this script with the same Python environment that contains `substance-painter-mcp`. For a new static asset with one Texture Set, a regular 0–1 atlas, and a low-as-high bake, prepare the FBX and source images. Copy `asset.example.json` into the asset workspace and set its exact names and paths. List the layers from bottom to top. Mesh, project, and image paths are relative to the manifest. A group with multiple channels gets a separate Fill layer per channel and a shared mask.
 
 ```text
-python painter_batch.py run <manifest.json> <new_report_folder>
-python painter_batch.py apply <manifest.json> <new_report_folder>
-python painter_batch.py verify <manifest.json> <new_report_folder>
+python painter_batch.py run <manifest.json> <new_report_folder> --mesh-report <mesh.json>
+python painter_batch.py apply <manifest.json> <new_report_folder> --mesh-report <mesh.json> --bake-report <previous-report.json>
+python painter_batch.py verify <manifest.json> <new_report_folder> --mesh-report <mesh.json> --bake-report <previous-report.json>
 ```
 
 After changing topology or UV0, follow sections 4–7. For `run` set `"fresh_bake": true`, a new FBX revision and an unused `.spp` path. The runner stops before contacting Painter if that project exists. For a new project it starts baking even if Normal and AO are already assigned. With the flag omitted or `false`, resume an existing project only for an unchanged mesh. The `bake_performed` field reports whether the runner baked maps. `apply` and `verify` work on prepared projects without rebaking.
@@ -66,7 +70,7 @@ After changing topology or UV0, follow sections 4–7. For `run` set `"fresh_bak
 
 ### Blender
 
-Run technical QA in a separate Blender process on the exported FBX. For a static FBX with one mesh, pass a brief with `overall.dims` in meters, `overall.tol` in meters, `triangle_budget`, `texture_resolution`, and `texel_density_px_cm`. Include `pivot_m` when the pivot is specified. Review `findings` and the UV report before accepting the export. Review intentionally stacked UV0 repeats and more complex FBX files separately under the instructions.
+For diagnostics outside the main runner, run QA in a separate Blender process on the exported FBX. For a static FBX with one mesh, pass a brief with `overall.dims` in meters, `overall.tol` in meters, `triangle_budget`, `texture_resolution`, and `texel_density_px_cm`. Include `pivot_m` when the pivot is specified. Review `findings` and the UV report before accepting the export. Review intentionally stacked UV0 repeats and more complex FBX files separately under the instructions.
 
 ```text
 blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python mesh_qa.py -- <mesh.fbx> <report.json> <spec.json>

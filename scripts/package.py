@@ -8,9 +8,12 @@ import hashlib
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ("en/AGENTS.md", "ru/AGENTS.md", "pipeline/README.md",
          "pipeline/asset.example.json", "pipeline/mesh_qa.py",
-         "pipeline/painter_batch.py", "LICENSE", "NOTICE.md",
+         "pipeline/uv_intent.py", "pipeline/waivers.py",
+         "pipeline/asset_qa.py", "pipeline/qa_common.py", "pipeline/overlap.py",
+         "pipeline/projection.py", "pipeline/repair.py", "pipeline/delivery.py",
+         "pipeline/validation.md", "pipeline/painter_batch.py", "LICENSE", "NOTICE.md",
          "LICENSES/GPL-3.0-or-later.txt", "SubstancePainterMCP.zip")
-VERSION = "v6-public"
+VERSION = "v7-validation"
 
 def main():
     # The supplied MCP remains byte-identical to the v5 connector.

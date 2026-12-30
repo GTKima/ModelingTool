@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 import pytest
 import painter_batch as runner
+import qa_common as qa
 
 
 @pytest.fixture
@@ -73,9 +74,24 @@ def test_unavailable_stack_times_out_without_ui(batch, monkeypatch):
 def test_report_keeps_mixing_distinct_from_relief(batch,monkeypatch,mode):
     batch.state.update(normal_mixing=mode,normal_mixing_raw=mode)
     batch.open = Mock()
+    batch.project.write_bytes(b"TEST")
+    batch.spec["mesh"] = "test.fbx"
+    batch.ops.open_project.return_value["mesh_file_path"] = str(batch.root/"test.fbx")
+    (batch.root/"test.fbx").write_bytes(b"FBX")
+    manifest = batch.root/"active.json"
+    qa.write(manifest,batch.spec)
+    rev = qa.revision(manifest)
+    qa.write(batch.root/"qa.json", dict(qa.finish(qa.begin("mesh")),revision=rev,
+                                       sha256=rev["mesh"],projection={"mode":"low_as_high"}))
+    qa.write(batch.root/"bake.json",dict(qa.finish(qa.begin("painter")),revision=rev,
+            bake_performed=True, project=str(batch.project),project_sha256=qa.digest(batch.project),
+            texture_set=batch.texture_set,command="run",success=True))
+    batch.ops.inspect_baking.return_value = {"texture_sets":[{"mesh_maps":[
+        {"usage":name,"resource":"url"} for name in ("AO","Normal")]}]}
     monkeypatch.setattr(runner, "PainterBatch", lambda _:batch)
-    monkeypatch.setattr(sys, "argv", ["painter_batch.py","verify",str(batch.root/"asset.json"), "report"])
-    assert runner.main()==0
+    monkeypatch.setattr(sys, "argv", ["painter_batch.py","verify",str(manifest), "report",
+                         "--mesh-report",str(batch.root/"qa.json"),"--bake-report",str(batch.root/"bake.json")])
+    assert runner.main()==(0 if mode else 2)
     r=json.loads((batch.root/"report"/"report.json").read_text("utf8"))
     assert r["relief_changes_normal"] and all(r["equal_after_reopen"].values())
     assert [i["stage"] for i in r["paint_context"]]==["before_verify","after_reopen"]

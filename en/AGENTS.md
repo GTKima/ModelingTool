@@ -1,4 +1,4 @@
-# Game asset from a reference · v6-public
+# Game asset from a reference · v7-validation
 
 © 2026 GodTierStudio · ModelingTool · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · [NOTICE](../NOTICE.md)
 
@@ -21,7 +21,7 @@ Check application installation, MCP server registration in the current client, a
 | MCP | For Blender, install and register the server if needed, enable its application-side component, and verify the connection by querying the scene. For Painter, use the fixed connector below. [Blender Lab MCP](https://www.blender.org/lab/mcp-server/) |
 | Skills | For modeling, find and read `blender-modeler/SKILL.md`. If missing, install it from the author's repository. Check for texturing skills named by the project. Install a missing skill from the specified source or ask for its URL. If the project names no Painter skill, follow section 7. After installation, verify that the current session can read the skill. [blender-modeler](https://github.com/calebrisc/blender-modeler) |
 
-**Use the fixed Painter connector bundled with `v6-public`.** The archive sits beside the `ru` and `en` folders. If these instructions were shared on their own, find `SubstancePainterMCP.zip` in the bundle or ask the user for it. Reuse a working connection that runs this build. [Fixed Painter MCP](../SubstancePainterMCP.zip)
+**Use the fixed Painter connector bundled with `v7-validation`.** The archive sits beside the `ru` and `en` folders. If these instructions were shared on their own, find `SubstancePainterMCP.zip` in the bundle or ask the user for it. Reuse a working connection that runs this build. [Fixed Painter MCP](../SubstancePainterMCP.zip)
 
 On Windows, extract the archive. Run these commands from the extracted `SubstancePainterMCP` folder.
 
@@ -47,7 +47,11 @@ For modeling from scratch, call a **reference and drawings agent**. Provide the 
 
 ## 3. Confirm the intended result and allocate detail
 
-After drawing approval, ask only about unresolved choices that affect the result. For a texture-only task, ask about those choices after checking the supplied mesh. Establish the closest viewing distance, visible sides, moving parts, one or two priority details and the wear pattern. For ambiguous ornament, offer “painted on,” “recessed” or “raised.” For unreadable artwork, ask for the original or permission to approximate. If an answer changes construction, revise the drawings and obtain approval again. Retain the other answers. Then work independently within the agreed scope.
+After drawing approval, ask only about unresolved choices that affect the result. For a texture-only task, ask about those choices after checking the supplied mesh. Establish the closest viewing distance, viewing conditions and interaction, one or two priority details and the wear pattern. For ambiguous ornament, offer “painted on,” “recessed” or “raised.” For unreadable artwork, ask for the original or permission to approximate. If an answer changes construction, revise the drawings and obtain approval again. Retain the other answers. Then work independently within the agreed scope.
+
+Use the existing viewing and mobility item once. Ask **“Which sides can the player see, and how can they interact with the prop?”** Offer fixed in place, moving or opening parts, pickup and carry, free rotation, and detailed inventory inspection. Accept allowed sides, moving parts and combined actions in the same answer. Reuse known details. Keep the other three technical questions.
+
+Record the answer in [`inspection`](../pipeline/validation.md#views-en). Use it for geometry decisions, internal face removal and density. For carry, rotation or inventory viewing, include every side and the underside. When access is uncertain, retain full density and geometry on disputed areas.
 
 ### Technical parameters in the initial questionnaire
 
@@ -112,7 +116,7 @@ Correct visible mismatches on priority features and compare again. Spend spare t
 After assembly, before locking the low-poly mesh or preparing the bake, the primary agent inspects fixed parts. Keep the original assembly in the workspace and optimize a copy of the game mesh. Preserve supplied geometry on texture-only jobs.
 
 1. Remove fully enclosed parts and permanently buried contact faces when removal preserves appearance and baking. For example, where a board sits flush against the cabinet body, remove only the shared contact area on both sides. Split partially covered faces along the contact boundary first.
-2. Confirm full coverage using cross sections or joint geometry. Absence from a reference and missed sample rays only identify candidates. Check grazing views, the underside, back, gaps, glass and all positions of moving parts. Preserve silhouettes, thickness, bevels, visible recesses and surfaces affecting shadows, AO or projection. Keep uncertain faces.
+2. Confirm full coverage using cross sections or joint geometry. Absence from a reference and missed sample rays only identify candidates. Check grazing views, the underside, back, gaps, glass and all positions of moving parts. Preserve silhouettes, thickness, bevels, visible recesses and surfaces affecting shadows, AO or projection. Keep uncertain faces. Consider all gameplay poses. A density exception never authorizes face removal.
 3. Stitch fixed parts along the contact boundary into a closed shell. Preserve sharp edges and smoothing. Compare silhouettes and highlights against the original under grazing light. Restore the original assembly if gaps, open boundaries or shading changes appear, or if the triangle count does not drop. Record changed joints and triangle counts before and after in the brief.
 
 ## 5. Prepare relief sources for baking
@@ -131,7 +135,11 @@ Meet the LOD0 limit agreed in section 3. Count every triangle in the game FBX af
 - **UV0** uses one 0–1 atlas at the agreed texel density. Measure density from areas at the selected texture resolution and check stretching. Stack suitable repeats and reserve unique space for lettering and chips. When baking stacked islands, use one representative and account for tangent orientation on mirrored UVs. Check padding, dilation and narrow features at mip levels. If unique features do not fit at the selected resolution and density, show the calculation and agree on a change.
 - **UV1** is a unique 0–1 lightmap unwrap. Check overlaps numerically and set padding for the chosen resolution.
 
-The primary agent exports the FBX and runs [technical QA](../pipeline/README.md#blender-1) in a separate clean Blender process. For a static FBX with one mesh, use `mesh_qa.py` with the asset brief. Verify dimensions, pivot, transforms, triangles, normals, tangents, both UV sets, material slots, and absence of colliders. Bring in the technical QA agent for specific discrepancies, multi-object exports, or deliberately stacked UV0. Keep the FBX revision and its report. This check can run in parallel with the start of work in Painter.
+**UV0 exceptions.** Reduce density only with an agreed reason and minimum in px/cm. Mark the whole island with the `hidden_lowres` face attribute on the triangulated working copy. Keep one material and a separate source BLEND. Store fingerprint, reason and minimum in the [manifest](../pipeline/validation.md#views-en). Recheck visibility on each export. If an island changes, revisit only its approval or restore standard TD. Restore density on newly exposed areas. Keep unaffected decisions. Record each intentional stack separately by its fingerprints and reason.
+
+**Before handing off to Painter**, run [automatic validation](../pipeline/validation.md#en) using `asset_qa.py mesh` and the shared manifest. A clean Blender process reimports the triangulated FBX. Check status, revision, bounds, pivot, transforms, budget, topology, normals, tangents, both UVs, padding, UV0 density per island, stretch, one material and no colliders. Include external high-poly and cage settings in the manifest. For modified joints set `changed_joints` and prepare comparable baseline maps and a mask. Set `preserve_source` for client texture-only work. Automation covers a single static mesh. Send multi-object files to technical QA for a separate inspection.
+
+**Corrections.** For generated meshes before baking, use `--repair` on a copy. Use the rechecked revision and the returned `manifest` path. Sync edits back to the working BLEND and check masks and relief. New FBX exports require fresh checks. On FAIL the owner fixes the cause listed in `issues`, exports a new revision and repeats affected checks. On REVIEW the technical agent verifies flagged areas and approved exceptions. Retest. Keep thresholds tied to the brief. If a cause recurs without progress, stop automatic retries and give the lead the diagnostics. Involve the user for changes to agreed constraints. Only hand a current FBX and manifest with PASS to the batch runner.
 
 After removing faces, verify closure, both UV sets and the tangent basis on the reimported FBX before baking. Send the Painter agent the list of changed joints. Match triangulation, UV0, normals and tangents across corresponding bake and game surfaces.
 
@@ -145,7 +153,7 @@ After removing faces, verify closure, both UV sets and the tangent basis on the 
 
 **Limited GPU memory.** For 4K export on a 4 GB GPU or after a `GPU Device lost` error, use [sequential export](../pipeline/README.md#export-with-limited-gpu-memory) via MCP and authorized APIs in place of the combined batch export. Keep the agreed delivery resolution.
 
-Otherwise, for approved raster sources and a regular low-as-high bake, use the [Painter batch runner](../pipeline/README.md#painter-1). Describe layers, masks, order, and Height strength in the manifest. One run bakes, imports, assigns and verifies resources, then exports before and after reopening the `.spp`. Use the short result as context. On error, read the relevant stage details. Follow sections 2–4 and the relief workflow below for artistic decisions, review views, and user approvals.
+Otherwise, for approved raster sources and a regular low-as-high bake, use the [Painter batch runner](../pipeline/README.md#painter-1). Describe layers, masks, order, and Height strength in the manifest. One run bakes, imports, assigns and verifies resources, then exports before and after reopening the `.spp`. Use the short result as context. On error, read the relevant stage details. Follow sections 2–4 and the relief workflow below for artistic decisions, review views, and user approvals. Supply `--mesh-report` for this manifest. Use `verify_relief: []` for models without relief. Preserve all checks on separate passes.
 
 | What the reference shows | How to author and verify it |
 |---|---|
@@ -198,5 +206,7 @@ The primary agent assembles the game deliverables. Check all three maps against 
 The primary agent uses the technical QA report and checks the final folder, opens the packed `.blend` in a separate Blender session, and verifies map connections, resolution, channels, color spaces, and glass appearance where applicable. Record the checked revision, measured values, and any findings. The primary agent coordinates fixes with the file owners and sends the model rendered with the exported maps to the visual review agent for the final review from section 4. If an important sidewall vanishes at an oblique angle, restore it to the mesh and update the export.
 
 Include UE5 material settings for the recipient. ORM uses Masks with sRGB off. DirectX Normal uses Normalmap with sRGB and Flip Green Channel off. Opaque surfaces use Opaque. Keep the shared material if the asset includes glass. One setup for glass is Default Lit, Translucent, Surface ForwardShading, `Opacity = Lerp(0.13, 1, BaseColor.A)`, `Refraction = Lerp(1.49, 1.0, BaseColor.A)`. The Two Sided setting depends on the geometry. Report sorting, shadow, and Nanite limitations for this setup.
+
+**Final automatic validation.** Run `asset_qa.py final` per the [procedure](../pipeline/validation.md#en) and link `Asset_QA.json` outside the game folder. Show status, triangle count and limit, TD range, overlap area on both UV sets and findings. Fix and retest FAIL. Keep REVIEW open. Where batch checks do not apply, report REVIEW with manual evidence and missing checks. Never fabricate a stage report. Visual review in section 4 remains mandatory after technical PASS. Separate `passed` from `waived` counts. For each exception give the location, measured TD, minimum and reason.
 
 Deliver separate links to the five-file folder and the verified `.spp`, the actual triangle count, map resolution and settings, measured UV0 density, and the checks completed in Blender and Painter.

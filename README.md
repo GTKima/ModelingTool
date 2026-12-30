@@ -1,6 +1,6 @@
 # ModelingTool · GodTierStudio
 
-**[Download v6-public.zip](https://github.com/GTKima/ModelingTool/releases/download/v1.0.0/v6-public.zip)** · [Русский](README.ru.md) · [All 13 examples](examples/README.md) · [Results CSV](examples/metrics.csv) · [Setup and troubleshooting](docs/setup.md)
+**v7-validation · local test build** · [Русский](README.ru.md) · [All 13 examples](examples/README.md) · [Results CSV](examples/metrics.csv) · [Setup and troubleshooting](docs/setup.md)
 
 Turn a reference into a static game prop with Codex, Blender and Substance 3D Painter. Review the drawings, choose a triangle budget and approve which details should be geometry, normal-map relief or color. The kit includes the agent instructions, mesh checks, a Painter batch runner and a patched Painter MCP connector.
 
@@ -12,9 +12,25 @@ Turn a reference into a static game prop with Codex, Blender and Substance 3D Pa
 
 The clock, canapé and cabinet are examples from earlier production runs. Open any image for the original resolution. The wireframes show the actual exported triangles.
 
+## Automatic validation
+
+Before baking, Blender reimports the exported FBX. It checks the triangle budget, topology, normals, UV overlap and spacing, and texel density on each UV0 island. For example, a 5.12 px/cm island can trigger a finding even if the overall density is exactly 10.24 px/cm. With an external high-poly source, the tool can check cage intersections and sample projection rays.
+
+Each approved low-density island has a reason and minimum in px/cm. Approvals follow the island across unrelated edits. Removing a cover can expose an unchanged island, so Blender samples visibility again on every check. The report distinguishes `passed` from `waived`. [Marking a hidden region in Blender](pipeline/validation.md#views-en).
+
+An optional repair pass corrects normal orientation and island scale on a copy of a generated mesh. Blender checks the new FBX again. At delivery the tool matches Blender and Painter reports, opens the packed BLEND and checks the five game files. A separate **`Asset_QA.json`** records the measurements and verdict.
+
+| Status | What happens next |
+|---|---|
+| PASS | Proceed to visual inspection |
+| REVIEW | Inspect the flagged area or confirm missing evidence |
+| FAIL | Fix the cause and rerun the checks |
+
+[Commands, thresholds and limits](pipeline/validation.md#en) · One static mesh and one Texture Set.
+
 ## Try it with one reference
 
-1. [Download `v6-public.zip`](https://github.com/GTKima/ModelingTool/releases/download/v1.0.0/v6-public.zip). From a repository checkout, run `python scripts/package.py` to build it in `dist/`. You can also work from the checkout directly.
+1. Use the supplied `v7-validation.zip` or run `python scripts/package.py` from this checkout to build it in `dist/`.
 2. In a fresh Codex chat with access to a local workspace, attach the kit and your reference. The tested environment for these assets was Windows, Blender **5.2.4 LTS** and Substance 3D Painter **12.1.3**. See [requirements](docs/setup.md) for dependencies and permissions.
 3. Send this prompt.
 
@@ -28,7 +44,7 @@ Use one chat per asset. Review the assumptions, dimensions and numbered preview 
 
 ## What production looked like
 
-The 13 approved examples span **3,384–29,704 triangles**. The median recorded chat time was **61.8 minutes** including preparation and separate revisions. These are historical v4-opt and v5-bugfix projects. Some use project-specific smart materials. The v6-public kit adds closer visual checks. Its full production time has yet to be measured.
+The 13 approved examples span **3,384–29,704 triangles**. The median recorded chat time was **61.8 minutes** including preparation and separate revisions. These are historical v4-opt and v5-bugfix projects. Some use project-specific smart materials. Production time for v7-validation has yet to be measured.
 
 [Download the interactive gallery](https://github.com/GTKima/ModelingTool/releases/download/v1.0.0/ModelingTool-gallery.zip) · [Method and limitations](docs/method.md) · [Changes](CHANGELOG.md)
 

@@ -4,7 +4,6 @@
 """Apply and verify approved Painter layers through the bundled connector."""
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -12,6 +11,8 @@ import struct
 import sys
 import time
 from pathlib import Path
+
+import qa_common as qa
 
 from substance_painter_mcp.client import PainterRemote
 from substance_painter_mcp.operations import PainterOperations
@@ -35,8 +36,7 @@ result = current.url() if current else None
 
 
 def sha256(path):
-    with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
+    return qa.digest(path)
 
 
 def png_size(path):
@@ -73,10 +73,13 @@ class PainterBatch:
             raise ValueError("Texture resolution must be a power of two")
         for purpose in ("MESH", "PROJECT", "RESOURCE", "EXPORT"):
             os.environ[f"SP_MCP_{purpose}_ROOTS"] = str(self.root)
+        self.sources = qa.sources(self.spec, self.root)
+        if self.sources:
+            os.environ["SP_MCP_BAKE_MESH_ROOTS"] = str(self.root)
         self.remote = PainterRemote()
         self.ops = PainterOperations(self.remote)
         if not hasattr(self.ops, "inspect_paint_context"):
-            raise RuntimeError("This Python environment needs the updated v5-bugfix Painter MCP")
+            raise RuntimeError("This Python environment needs the bundled Painter MCP")
         self.calls = []
         self.resources = {}
         self.context_checks = []
@@ -173,12 +176,25 @@ class PainterBatch:
         baked = [item["usage"] for item in state["mesh_maps"] if item["resource"]]
         if not self.fresh_bake and {"AO", "Normal"} <= set(baked):
             return {"baked_maps": baked, "bake_performed": False}
+        if self.sources:
+            cage = self.sources.get("cage")
+            self.call("set_baking_mesh_inputs", texture_set=self.texture_set,
+                      high_poly_files=[str(self.sources["high"])], cage_file=str(cage) if cage else "",
+                      low_as_high=False, cage_mode="Custom file" if cage else "Distance-based", confirm=True)
         self.call("configure_baking", texture_set=self.texture_set,
                   enabled_bakers=["Normal", "WorldSpaceNormal", "AO", "Curvature", "Position", "Thickness"],
-                  common_values={"LowAsHigh": True}, confirm=True)
+                  common_values={"LowAsHigh": not self.sources}, confirm=True)
         preflight = self.call("preflight_bake", texture_sets=[self.texture_set])
         if not preflight["ready"]:
             raise RuntimeError(f"Bake preflight failed: {preflight['errors']}")
+        if self.sources:
+            entry, = preflight["texture_sets"]
+            expected = [self.sources["high"].as_uri()]
+            cage_url = self.sources["cage"].as_uri() if "cage" in self.sources else ""
+            if (entry["high_poly_files"] != expected or entry["low_as_high"] or
+                    (entry["cage_file"] or "") != cage_url or
+                    entry["cage_mode"] != ("Custom file" if cage_url else "Distance-based")):
+                raise RuntimeError("Painter projection sources differ from Blender QA")
         bake = self.call("start_bake", texture_set=self.texture_set, confirm=True)
         self.wait_for_job("get_bake_job", bake["job_id"])
         state = self.call("inspect_baking", texture_set=self.texture_set)["texture_sets"][0]
@@ -299,21 +315,22 @@ class PainterBatch:
 
     def verify(self, output):
         self.check_context("before_verify")
-        before = self.regions()
+        relief = bool(self.spec["verify_relief"])
+        before = self.regions() if relief else []
         on = self.export(output / "on")
         toggled = []
         try:
             for region in before:
                 self.call("set_layer_properties", uid=region["uid"], visible=False, channel="Height")
                 toggled.append(region["uid"])
-            off = self.export(output / "off")
+            off = self.export(output / "off") if relief else {}
         finally:
             for uid in toggled:
                 self.call("set_layer_properties", uid=uid, visible=True, channel="Height")
         self.call("save_project", mode="Incremental", confirm=True)
         self.reopen()
         self.check_context("after_reopen")
-        after = self.regions()
+        after = self.regions() if relief else []
         reopened = self.export(output / "reopened")
         bindings = ("name", "height", "mask")
         if [[resource_key(r[k]) for k in bindings] for r in before] != [
@@ -321,9 +338,9 @@ class PainterBatch:
         ]:
             raise RuntimeError("One or more relief bindings changed on reopen")
         same = {key: on[key]["sha256"] == reopened[key]["sha256"] for key in on}
-        changed = on["Normal_DX"]["sha256"] != off["Normal_DX"]["sha256"]
-        if not (same["Normal_DX"] and changed):
-            raise RuntimeError("Normal export did not reproduce or relief had no effect")
+        changed = on["Normal_DX"]["sha256"] != off["Normal_DX"]["sha256"] if relief else None
+        if changed is False:
+            raise RuntimeError("Relief had no effect on Normal")
         return {"relief_layers": after, "exports": {"on": on, "off": off, "reopened": reopened},
                 "equal_after_reopen": same, "relief_changes_normal": changed}
 
@@ -334,16 +351,38 @@ def main():
     parser.add_argument("manifest", type=Path)
     parser.add_argument("result", help="New directory for the report inside the asset workspace")
     parser.add_argument("--replace-workspace-copy", type=Path)
+    parser.add_argument("--mesh-report", type=Path, required=True)
+    parser.add_argument("--bake-report", type=Path, help="Prior run that baked this mesh for this project")
     args = parser.parse_args()
     manifest = args.manifest.resolve(strict=True)
-    batch = PainterBatch(manifest)
-    target = (batch.root / args.result).resolve()
-    if target == batch.root or not target.is_relative_to(batch.root):
+    root = manifest.parent
+    target = (root / args.result).resolve()
+    if target == root or not target.is_relative_to(root):
         raise ValueError("The report directory must be inside the asset workspace")
     target.mkdir()
     started = time.monotonic()
-    report = {"command": args.command, "asset": batch.spec["asset"], "success": False}
+    batch = None
+    report = qa.begin("painter")
+    report.update(command=args.command, success=False)
     try:
+        report["revision"] = qa.revision(manifest)
+        checked = qa.read(args.mesh_report)
+        qa.require_pass(checked, "mesh", report["revision"])
+        if checked.get("sha256") != report["revision"]["mesh"] or not checked.get("projection"):
+            raise ValueError("Incomplete mesh checks")
+        batch = PainterBatch(manifest)
+        report.update(asset=batch.spec["asset"], texture_set=batch.texture_set,
+                      mesh_report=qa.digest(args.mesh_report), project=str(batch.project))
+        if args.bake_report:
+            prior = qa.read(args.bake_report)
+            if (not (prior.get("bake_performed") or prior.get("prior_bake")) or
+                    prior.get("revision") != report["revision"] or not prior.get("success") or
+                    prior.get("schema") != qa.FORMAT or prior.get("command") not in ("run", "apply", "verify") or
+                    prior.get("texture_set") != batch.texture_set or
+                    prior.get("project") != str(batch.project) or prior.get("stage") != "painter" or
+                    prior.get("project_sha256") != qa.digest(batch.project)):
+                raise ValueError("No matching recorded bake")
+            report["prior_bake"] = qa.digest(args.bake_report)
         if args.command == "run":
             report["fresh_bake"] = batch.fresh_bake
             report.update(batch.prepare(args.replace_workspace_copy, target))
@@ -352,25 +391,46 @@ def main():
         else:
             batch.open()
             report.update(batch.apply() if args.command == "apply" else batch.verify(target))
-        report["success"] = True
+        if report["revision"] != qa.revision(manifest):
+            raise RuntimeError("Input revision changed during Painter run")
+        if args.command != "apply":
+            assigned = batch.call("inspect_baking", texture_set=batch.texture_set)["texture_sets"][0]
+            maps = [m["usage"] for m in assigned["mesh_maps"] if m["resource"]]
+            report["baked_maps"] = maps
+            if not {"AO", "Normal"} <= set(maps):
+                raise RuntimeError("Missing baked AO or Normal after reopening")
+            if not report.get("bake_performed") and not report.get("prior_bake"):
+                qa.issue(report, "BAKE_REVISION", "Verify the original bake revision", "REVIEW")
+            mismatches = [k for k, same in report["equal_after_reopen"].items() if not same]
+            if mismatches:
+                qa.issue(report, "REOPEN_DIFF", "Changed exports: " + ", ".join(mismatches))
+            if batch.sources and "cage" not in batch.sources:
+                qa.issue(report, "RAY_SETTINGS", "Confirm distance settings against Painter", "REVIEW")
+        else:
+            qa.issue(report, "APPLY_ONLY", "Run verify to validate the export", "REVIEW")
+        report["project_sha256"] = qa.digest(batch.project)
+        report["success"] = not any(i["severity"]=="FAIL" for i in report["issues"])
     except Exception as error:
         report["error"] = str(error)
+        qa.issue(report, "PAINTER_ERROR", str(error))
     finally:
-        report["paint_context"] = batch.context_checks
-        if batch.spec.get("verify_relief") and batch.context_checks:
+        report["paint_context"] = batch.context_checks if batch else []
+        if batch and batch.spec.get("verify_relief") and batch.context_checks:
             report["normal_mixing_verified"] = all(
                 item["normal_mixing"] == "Combine" for item in batch.context_checks)
             if not report["normal_mixing_verified"]:
                 report["review_required"] = "Normal Mixing = Combine not confirmed. Do not take UI control."
-        report.update(painter_operations=len(batch.calls), elapsed_seconds=round(time.monotonic()-started, 2),
-                      operations=batch.calls)
-        (target / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+                qa.issue(report, "COMBINE_UNKNOWN", report["review_required"], "REVIEW")
+        calls = batch.calls if batch else []
+        report.update(painter_operations=len(calls), elapsed_seconds=round(time.monotonic()-started, 2),
+                      operations=calls)
+        qa.write(target / "report.json", qa.finish(report))
         short = {key: value for key, value in report.items()
-                 if key in {"asset", "command", "success", "error", "painter_operations", "elapsed_seconds",
+                 if key in {"asset", "command", "status", "findings", "success", "error", "painter_operations", "elapsed_seconds",
                             "normal_mixing_verified", "review_required"}}
         short["report"] = str(target / "report.json")
         print(json.dumps(short))
-    return 0 if report["success"] else 1
+    return qa.CODES[report["status"]]
 
 
 if __name__ == "__main__":
